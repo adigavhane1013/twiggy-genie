@@ -49,7 +49,7 @@ def test_veg_and_price_must_match_one_dish():
 
 def test_no_matches():
     result = client.get(url, headers=headers(), params={"max_price": 1})
-    assert result.json() == {"count": 0, "restaurants": []}
+    assert result.json() == {"location_source": "city_estimate", "count": 0, "restaurants": []}
 
 
 @pytest.mark.parametrize("params", [{"city": "Delhi"}, {"max_price": 0}, {"min_rating": 6}])

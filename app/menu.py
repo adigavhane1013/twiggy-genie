@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .auth import DB, Preferences, profile
+from .delivery import Destination, destination, trip_to
 from .diet import ALLERGENS, matches_profile, normalize_allergens
 from .models import Dish, Restaurant
 
@@ -18,6 +19,7 @@ class MenuFilters(BaseModel):
     veg_type: Literal["veg", "egg", "nonveg"] | None = None
     jain_only: bool = False
     max_price: int | None = Field(default=None, gt=0)
+    max_eta_minutes: int | None = Field(default=None, gt=0)
     min_rating: float = Field(default=0, ge=0, le=5)
     min_spice: int = Field(default=0, ge=0, le=5)
     max_spice: int = Field(default=5, ge=0, le=5)
@@ -44,18 +46,23 @@ class MenuItem(BaseModel):
     price: int
     rating: float
     prep_minutes: int
+    eta_minutes: int | None = None
 
 
 class Menu(BaseModel):
     restaurant_id: str
     restaurant_name: str
     is_open: bool
+    location_source: str
+    distance_km: float
+    travel_minutes: int
     count: int
     dishes: list[MenuItem]
     message: str | None = None
 
 
-def get_menu(db: Session, user: Preferences, restaurant_id: str, filters: MenuFilters) -> Menu:
+def get_menu(db: Session, user: Preferences, restaurant_id: str,
+             filters: MenuFilters, target: Destination) -> Menu:
     restaurant = db.get(Restaurant, restaurant_id)
     if not restaurant or restaurant.city != user.city:
         raise HTTPException(404, "Restaurant not found in your city")
@@ -78,9 +85,21 @@ def get_menu(db: Session, user: Preferences, restaurant_id: str, filters: MenuFi
         query = query.where(Dish.veg_type == "veg", Dish.jain_friendly.is_(True))
 
     rows = db.scalars(query.order_by(Dish.rating.desc(), Dish.price, Dish.id))
-    items = [MenuItem.model_validate(d) for d in rows if matches_profile(d, user, extra)]
+    trip = trip_to(restaurant, target)
+    items = []
+    for dish in rows:
+        if not matches_profile(dish, user, extra):
+            continue
+        eta = trip.eta(dish.prep_minutes, restaurant.is_open)
+        if filters.max_eta_minutes is not None and (eta is None or eta > filters.max_eta_minutes):
+            continue
+        item = MenuItem.model_validate(dish)
+        item.eta_minutes = eta
+        items.append(item)
     return Menu(
         restaurant_id=restaurant.id, restaurant_name=restaurant.name,
+        location_source=target.source, distance_km=trip.distance_km,
+        travel_minutes=trip.travel_minutes,
         is_open=restaurant.is_open, count=len(items), dishes=items,
         message=None if items else "No dishes match your profile, budget and filters.",
     )
@@ -92,6 +111,7 @@ def read_menu(
     db: DB,
     user: Annotated[Preferences, Depends(profile)],
     filters: Annotated[MenuFilters, Query()],
+    target: Annotated[Destination, Depends(destination)],
 ) -> Menu:
     """Browse by listed ingredients. A closed menu can be viewed but cannot take orders."""
-    return get_menu(db, user, restaurant_id, filters)
+    return get_menu(db, user, restaurant_id, filters, target)

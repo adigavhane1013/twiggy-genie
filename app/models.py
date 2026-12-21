@@ -68,3 +68,14 @@ class Profile(Base):
     diet: Mapped[str]
     allergens: Mapped[list[str]] = mapped_column(ARRAY(String))
     budget: Mapped[int]
+
+
+class DeliveryPin(Base):
+    __tablename__ = "delivery_pins"
+    __table_args__ = (
+        CheckConstraint("lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("profiles.user_id"), primary_key=True)
+    lat: Mapped[float]
+    lng: Mapped[float]

@@ -1,8 +1,8 @@
 # Twiggy Genie
 
-India AI Open · AI Engineer Build · Phase 1
+India AI Open · AI Engineer Build · Commerce API
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, and the evaluator token endpoint. Cart, checkout, MCP, Genie chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters and simulated delivery estimates. Cart, checkout, MCP, Genie chat and intent evaluations are still pending.
 
 ## Run locally on Windows
 
@@ -30,6 +30,23 @@ Invoke-RestMethod -Uri "$base/api/profile" -Headers @{Authorization = "Bearer $(
 ```
 
 Expect the supplied Pune profile. Each call creates a new user. Tokens expire after 24 hours. The same bearer token is intended for the future MCP endpoint. The evaluator profile can omit an address. Signup requires an address.
+
+## Test menu and delivery estimates
+
+Start the local server again after upgrading. The seed step adds a delivery pin table without modifying existing accounts. Use the bearer token above in PowerShell.
+
+```powershell
+$headers = @{Authorization = "Bearer $($account.token)"}
+Invoke-RestMethod -Headers $headers -Uri "$base/api/restaurants?max_eta_minutes=30"
+$menu = Invoke-RestMethod -Headers $headers -Uri "$base/api/restaurants/R017/menu?max_price=250&min_rating=4.5&max_eta_minutes=18"
+$menu.dishes | Select-Object id,name,price,prep_minutes,eta_minutes
+```
+
+The Pune test profile should return D0412 with 10 minutes of prep and 8 minutes of travel. Reduce the limit to 17 to get zero matches. A deadline is inclusive. A closed restaurant stays browsable without a deadline, with null ETAs.
+
+Use GET /api/profile/location to inspect the current point and PUT /api/profile/location with a JSON body such as `{"lat":18.52179,"lng":73.89671}` to simulate delivery at R017 itself. DELETE /api/profile/location clears the pin. The account's city and text address stay unchanged. Use demo coordinates for testing.
+
+When no pin is saved, the API returns `location_source=city_estimate` using the mean of the city's restaurant coordinates. A saved pin gives `profile_pin`. The simulator uses straight-line distance and a fixed 20 km/h speed. It does not geocode free text, verify a pin against the address, or use live traffic.
 
 ## Run the integration tests
 
