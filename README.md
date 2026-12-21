@@ -2,7 +2,7 @@
 
 India AI Open · AI Engineer Build · Commerce API
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters and simulated delivery estimates. Cart, checkout, MCP, Genie chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates and per-user carts. Checkout, MCP, Genie chat and intent evaluations are still pending.
 
 ## Run locally on Windows
 
@@ -47,6 +47,30 @@ The Pune test profile should return D0412 with 10 minutes of prep and 8 minutes 
 Use GET /api/profile/location to inspect the current point and PUT /api/profile/location with a JSON body such as `{"lat":18.52179,"lng":73.89671}` to simulate delivery at R017 itself. DELETE /api/profile/location clears the pin. The account's city and text address stay unchanged. Use demo coordinates for testing.
 
 When no pin is saved, the API returns `location_source=city_estimate` using the mean of the city's restaurant coordinates. A saved pin gives `profile_pin`. The simulator uses straight-line distance and a fixed 20 km/h speed. It does not geocode free text, verify a pin against the address, or use live traffic.
+
+## Try a cart
+
+Restart the local server after applying the cart patch. It adds the carts and cart_items tables. With managed PostgreSQL, run `python -m app.seed` once before starting the updated API. Use a fresh Pune evaluator account and the PowerShell headers above.
+
+```powershell
+$cart = "$base/api/cart"
+Invoke-RestMethod -Method Post -Uri "$cart/items" -Headers $headers -ContentType "application/json" -Body '{"dish_id":"D0412","quantity":1}'
+Invoke-RestMethod -Method Patch -Uri "$cart/items/D0412" -Headers $headers -ContentType "application/json" -Body '{"quantity":2}'
+Invoke-RestMethod -Uri $cart -Headers $headers
+```
+
+Expect ₹228 for one portion and ₹456 for two. Setting quantity to three costs ₹684 and returns HTTP 409 for a ₹500 account. GET the cart again to check that two portions remain.
+
+| Method and route | Effect |
+|---|---|
+| GET /api/cart | Return the current cart, total, version and estimated delivery time |
+| POST /api/cart/items | Add portions. An optional positive integer max_total can lower the cart budget until it is emptied |
+| PATCH /api/cart/items/{dish_id} | Set the exact quantity using `{"quantity":2}` |
+| PUT /api/cart/items/{dish_id}/replace | Replace all portions with `{"new_dish_id":"D0404"}` and merge with an existing line if present |
+| DELETE /api/cart/items/{dish_id} | Remove the entire line |
+| DELETE /api/cart | Clear this user's cart and its optional lower limit |
+
+All totals are in rupees. The server enforces a single restaurant per cart and rejects conflicting changes. The extra-confirmation flag above ₹2,000 is informational at this stage. No cart endpoint places an order.
 
 ## Run the integration tests
 

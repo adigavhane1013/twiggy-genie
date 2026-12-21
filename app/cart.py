@@ -1,0 +1,174 @@
+"""Cart operations shared by the HTTP API and future MCP tools."""
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .auth import Preferences
+from .delivery import destination, trip_to
+from .diet import ALLERGENS, matches_profile, normalize_allergens
+from .models import Cart, CartItem, Dish, Profile, Restaurant
+
+
+class CartLine(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    unit_price: int
+    subtotal: int
+    allergens: list[str]
+
+
+class CartView(BaseModel):
+    version: int
+    budget: int
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
+    items: list[CartLine] = Field(default_factory=list)
+    total: int = 0
+    requires_extra_confirmation: bool = False
+    location_source: str | None = None
+    prep_minutes: int | None = None
+    travel_minutes: int | None = None
+    eta_minutes: int | None = None
+    blocked_reason: str | None = None
+
+
+class CartService:
+    """Use one instance per request. The authenticated account owns every query."""
+
+    def __init__(self, db: Session, user_id: UUID):
+        self.db = db
+        self.user_id = user_id
+        # A profile already exists even when two requests race to create the first cart.
+        owner = db.get(Profile, user_id, with_for_update=True)
+        if owner is None:
+            raise HTTPException(401, "Unknown account")
+        self.profile = Preferences.model_validate(owner)
+        self.cart = db.get(Cart, user_id) or Cart(user_id=user_id, version=0)
+        rows = db.scalars(select(CartItem).where(CartItem.user_id == user_id))
+        self.lines = {line.dish_id: line for line in rows}
+        self.quantities = {key: line.quantity for key, line in self.lines.items()}
+
+    def _check_dish(self, dish: Dish) -> None:
+        excluded = normalize_allergens(self.profile.allergens)
+        if excluded - ALLERGENS:
+            raise HTTPException(422, "The catalogue cannot check all your allergens")
+        if excluded.intersection(dish.allergens):
+            raise HTTPException(409, "Dish conflicts with your listed allergens")
+        if not matches_profile(dish, self.profile, set()):
+            raise HTTPException(409, "Dish conflicts with your diet")
+
+    def _summary(self, quantities: dict[str, int], limit: int | None) -> CartView:
+        budget = min(limit, self.profile.budget) if limit is not None else self.profile.budget
+        result = CartView(version=self.cart.version, budget=budget)
+        if not quantities:
+            return result
+        if any(type(q) is not int or q < 1 for q in quantities.values()):
+            raise HTTPException(422, "Quantity must be a positive integer")
+
+        dishes = self.db.scalars(
+            select(Dish).where(Dish.id.in_(quantities)).order_by(Dish.id)
+            .with_for_update(read=True)
+        ).all()
+        if len(dishes) != len(quantities):
+            raise HTTPException(404, "Dish not found")
+        for dish in dishes:
+            self._check_dish(dish)
+        if len({d.restaurant_id for d in dishes}) != 1:
+            raise HTTPException(409, "Choose dishes from one restaurant or clear the cart first")
+
+        restaurant = self.db.get(Restaurant, dishes[0].restaurant_id, with_for_update={"read": True})
+        if not restaurant or restaurant.city != self.profile.city:
+            raise HTTPException(404, "Restaurant not found in your city")
+        if not restaurant.is_open:
+            result.blocked_reason = "Restaurant is closed"
+
+        result.restaurant_id = restaurant.id
+        result.restaurant_name = restaurant.name
+        for dish in dishes:
+            quantity = quantities[dish.id]
+            result.items.append(CartLine(
+                dish_id=dish.id, name=dish.name, quantity=quantity,
+                unit_price=dish.price, subtotal=dish.price * quantity, allergens=dish.allergens,
+            ))
+        result.total = sum(line.subtotal for line in result.items)
+        result.requires_extra_confirmation = result.total > 2000
+        if result.total > budget and not result.blocked_reason:
+            result.blocked_reason = f"Cart total of ₹{result.total} exceeds your ₹{budget} budget"
+
+        target = destination(self.db, self.user_id, self.profile)
+        trip = trip_to(restaurant, target)
+        result.location_source = target.source
+        result.prep_minutes = max(d.prep_minutes for d in dishes)
+        result.travel_minutes = trip.travel_minutes
+        result.eta_minutes = trip.eta(result.prep_minutes, restaurant.is_open)
+        return result
+
+    def view(self) -> CartView:
+        return self._summary(self.quantities, self.cart.max_total)
+
+    def _save(self, proposed: dict[str, int], limit: int | None) -> CartView:
+        # Validate the complete proposed cart before writing any change.
+        if not proposed:
+            limit = None
+        result = self._summary(proposed, limit)
+        if result.blocked_reason:
+            raise HTTPException(409, result.blocked_reason)
+        if proposed == self.quantities and limit == self.cart.max_total:
+            return result
+
+        self.cart.version += 1
+        self.cart.max_total = limit
+        self.db.add(self.cart)
+        self.db.flush()
+        for key, row in self.lines.items():
+            if key not in proposed:
+                self.db.delete(row)
+        for key, quantity in proposed.items():
+            if key in self.lines:
+                self.lines[key].quantity = quantity
+            else:
+                self.db.add(CartItem(user_id=self.user_id, dish_id=key, quantity=quantity))
+        result.version = self.cart.version
+        self.db.commit()
+        return result
+
+    def _require_item(self, dish_id: str) -> int:
+        if dish_id not in self.quantities:
+            raise HTTPException(404, "Dish not in your cart")
+        return self.quantities[dish_id]
+
+    def add(self, dish_id: str, quantity: int = 1, max_total: int | None = None) -> CartView:
+        if type(quantity) is not int or quantity < 1:
+            raise HTTPException(422, "Quantity must be a positive integer")
+        limit = self.cart.max_total
+        if max_total is not None:
+            if type(max_total) is not int or max_total < 1:
+                raise HTTPException(422, "Budget must be a positive integer")
+            limit = min(self.profile.budget, limit or self.profile.budget, max_total)
+        proposed = self.quantities.copy()
+        proposed[dish_id] = proposed.get(dish_id, 0) + quantity
+        return self._save(proposed, limit)
+
+    def set_quantity(self, dish_id: str, quantity: int) -> CartView:
+        self._require_item(dish_id)
+        return self._save(self.quantities | {dish_id: quantity}, self.cart.max_total)
+
+    def replace(self, dish_id: str, new_dish_id: str) -> CartView:
+        quantity = self._require_item(dish_id)
+        proposed = self.quantities.copy()
+        del proposed[dish_id]
+        proposed[new_dish_id] = proposed.get(new_dish_id, 0) + quantity
+        return self._save(proposed, self.cart.max_total)
+
+    def remove(self, dish_id: str) -> CartView:
+        self._require_item(dish_id)
+        proposed = self.quantities.copy()
+        del proposed[dish_id]
+        return self._save(proposed, self.cart.max_total)
+
+    def clear(self) -> CartView:
+        return self._save({}, None)

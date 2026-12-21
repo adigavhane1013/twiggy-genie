@@ -79,3 +79,24 @@ class DeliveryPin(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("profiles.user_id"), primary_key=True)
     lat: Mapped[float]
     lng: Mapped[float]
+
+
+class Cart(Base):
+    __tablename__ = "carts"
+    __table_args__ = (
+        CheckConstraint("version >= 0"),
+        CheckConstraint("max_total IS NULL OR max_total > 0"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("profiles.user_id"), primary_key=True)
+    version: Mapped[int] = mapped_column(default=0)
+    max_total: Mapped[int | None]
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+    __table_args__ = (CheckConstraint("quantity > 0"),)
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("carts.user_id"), primary_key=True)
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), primary_key=True)
+    quantity: Mapped[int]
