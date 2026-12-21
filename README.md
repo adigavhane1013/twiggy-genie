@@ -2,7 +2,7 @@
 
 India AI Open · AI Engineer Build · Commerce API
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. MCP, Genie chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. Genie chat and intent evaluations are still pending.
 
 ## Run locally on Windows
 
@@ -29,7 +29,7 @@ $account = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentTy
 Invoke-RestMethod -Uri "$base/api/profile" -Headers @{Authorization = "Bearer $($account.token)"}
 ```
 
-Expect the supplied Pune profile. Each call creates a new user. Tokens expire after 24 hours. The same bearer token is intended for the future MCP endpoint. The evaluator profile can omit an address. Signup requires an address.
+Expect the supplied Pune profile. Each call creates a new user. Tokens expire after 24 hours. The same bearer token works at the MCP endpoint. The evaluator profile can omit an address. Signup requires an address.
 
 ## Test menu and delivery estimates
 
@@ -156,3 +156,32 @@ The seed command creates missing tables and updates matching catalogue IDs from 
 The original [organizer archive](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) includes 120 restaurants, 3,000 dishes and 40 evaluation intents. The importer checks the archive digest, IDs and menu counts. The data contains 430 dishes with spice level 0, including D0013. We preserve these values even though the dataset README lists 1–5.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the module boundaries.
+
+## Connect to MCP
+
+Run the evaluator account example above to get a fresh token from POST /api/eval/token.
+Use Streamable HTTP at `http://127.0.0.1:8000/mcp` with the header
+`Authorization: Bearer <token>` on every request. For hosted use, replace the base URL
+with the HTTPS service URL. Never commit tokens or share screenshots containing them.
+
+For MCP Inspector, run `npx -y @modelcontextprotocol/inspector` in a separate terminal.
+Use its proxy mode, select Streamable HTTP, enter the URL and set the Authorization
+header to Bearer followed by a space and the token. Connect and list tools.
+The MCP route speaks JSON-RPC and does not appear in Swagger.
+
+Try these calls for the Pune evaluator profile. All orders are simulated.
+
+| Tool | Arguments |
+|---|---|
+| search_restaurants | `{"cuisine":"North Indian"}` |
+| get_menu | `{"restaurant_id":"R017","max_price":250,"min_spice":3}` |
+| add_to_cart | `{"dish_id":"D0412","quantity":1,"max_total":300}` |
+| view_cart | `{}` |
+| preview_order | `{}` |
+| approve_amount | Only if next_action is approve_amount, after asking the user, send confirmation_id and approved_total in rupees |
+| place_order | After a separate yes to the latest preview, send `{"confirmation_id":"<latest ID>","confirmed":true}` |
+| track_order | `{"order_id":"<receipt ID>"}` |
+| cancel_order | Same order_id, only on request before preparation starts |
+
+Run `python dev.py --test` for automated checks. The MCP tests start Uvicorn on
+a temporary loopback port and use the official Python MCP client over HTTP.

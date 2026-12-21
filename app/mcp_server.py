@@ -1,0 +1,144 @@
+"""Expose commerce services through the official MCP Streamable HTTP transport."""
+import logging
+import os
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+from fastapi import HTTPException
+from mcp import types
+from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from . import auth, cart_api, checkout, lifecycle, menu, restaurants, tracking
+from .cart import CartService, CartView
+from .db import engine
+from .delivery import destination
+
+server = Server("twiggy")
+logger = logging.getLogger(__name__)
+
+
+class Empty(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class MenuRequest(menu.MenuFilters):
+    restaurant_id: str = Field(pattern=r"^R[0-9]{3}$")
+
+
+class OrderRequest(Empty):
+    order_id: UUID
+
+
+# The same models validate arguments and publish schemas to clients.
+TOOLS = {
+    "search_restaurants": (restaurants.SearchFilters, restaurants.SearchResults,
+                           "Find restaurants in your city. Check get_menu for eligible dishes."),
+    "get_menu": (MenuRequest, menu.Menu, "List dishes matching your profile and filters."),
+    "view_cart": (Empty, CartView, "Read your cart, total in INR and delivery estimate."),
+    "add_to_cart": (cart_api.AddItem, CartView, "Add portions. max_total can lower the budget."),
+    "preview_order": (Empty, checkout.Preview,
+                      "Show this preview to the user. Follow next_action before placing."),
+    "approve_amount": (checkout.AmountApproval, checkout.Preview,
+                       "Above INR 2000 only, after explicit amount approval. Show the new "
+                       "preview and ask again before placing with the new confirmation_id."),
+    "place_order": (checkout.PlaceRequest, checkout.Receipt,
+                    "Only after a separate explicit yes to the current preview, set "
+                    "confirmed=true and use its unexpired confirmation_id."),
+    "track_order": (OrderRequest, tracking.Tracking, "Track one of your orders."),
+    "cancel_order": (OrderRequest, tracking.Tracking,
+                     "Cancel your order before preparation if requested."),
+}
+
+
+@server.list_tools()
+async def list_tools():
+    return [
+        types.Tool(name=name, description=description, inputSchema=args.model_json_schema(),
+                   outputSchema=result.model_json_schema(mode="serialization"))
+        for name, (args, result, description) in TOOLS.items()
+    ]
+
+
+def execute(name, args, owner):
+    # Session and transaction stay on the same worker thread.
+    with Session(engine) as db:
+        if name in ("search_restaurants", "get_menu"):
+            user = auth.profile(owner, db)
+            target = destination(db, owner, user)
+            if name == "get_menu":
+                return menu.get_menu(db, user, args.restaurant_id, args, target)
+            return restaurants.search_restaurants(db, user, args, target)
+        if name == "track_order":
+            return tracking.track_order(args.order_id, db, owner)
+        if name == "cancel_order":
+            return tracking.cancel_order(args.order_id, db, owner)
+
+        cart = CartService(db, owner)
+        if name == "view_cart":
+            return cart.view()
+        if name == "add_to_cart":
+            return cart_api.add_to_cart(args, cart)
+        if name == "preview_order":
+            return checkout.preview_order(cart)
+        if name == "approve_amount":
+            return checkout.approve_amount(args, cart)
+        if name == "place_order":
+            return checkout.place_order(args, cart)
+        raise ValueError("Unknown tool")
+
+
+def error(message):
+    return types.CallToolResult(isError=True, content=[types.TextContent(type="text", text=message)])
+
+
+@server.call_tool(validate_input=False)
+async def call_tool(name, arguments):
+    if name not in TOOLS:
+        return error("Unknown tool")
+    try:
+        args = TOOLS[name][0].model_validate(arguments)
+    except ValidationError as exc:
+        issue = exc.errors()[0]
+        field = ".".join(map(str, issue["loc"])) or "arguments"
+        return error(f"{field}: {issue['msg']}")
+    try:
+        owner = server.request_context.request.state.owner
+        result = await run_in_threadpool(execute, name, args, owner)
+        return result.model_dump(mode="json")
+    except HTTPException as exc:
+        return error(str(exc.detail))
+    except Exception:
+        logger.exception("MCP commerce operation failed")
+        return error("Commerce operation failed")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True)
+    async with lifecycle.lifespan(app), manager.run():
+        app.state.mcp = manager
+        yield
+
+
+class MCPTransport:
+    """Authenticate every message, including initialization and tool discovery."""
+
+    async def __call__(self, scope, receive, send):
+        request = Request(scope)
+        origin = request.headers.get("origin")
+        if origin and origin not in os.getenv("MCP_ALLOWED_ORIGINS", "").split(","):
+            response = JSONResponse({"detail": "Origin denied"}, status_code=403)
+            return await response(scope, receive, send)
+        try:
+            request.state.owner = auth.current_id(await auth.bearer(request))
+        except HTTPException as exc:
+            response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code,
+                                    headers=exc.headers)
+            return await response(scope, receive, send)
+        await request.app.state.mcp.handle_request(scope, receive, send)

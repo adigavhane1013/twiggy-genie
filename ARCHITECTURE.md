@@ -62,8 +62,21 @@ The simulator uses elapsed UTC time since placement. A restart can skip past mis
 
 The history query reads only the authenticated user's page and calculates current stages at read time. Tracking, receipt lookup and cancellation lock the requested order by owner and ID before checking its current stage. This check prevents an outdated PLACED row from permitting cancellation after 30 seconds. Foreign and unknown orders both return 404. History and tracking omit the delivery address and coordinates.
 
-## Next components
+## MCP boundary
 
-The remote MCP endpoint will expose that service to Genie and external clients. Genie will connect through MCP and require explicit approval before placement. The token endpoint alone does not provide MCP support.
+The exact /mcp route passes Streamable HTTP to the official Python SDK. Its
+stateless session manager starts and stops alongside the order simulator.
+Every HTTP message goes through the same bearer verifier as REST. The verified
+owner travels on request state. Tool arguments cannot choose an owner.
+Non-browser clients can omit Origin. Requests with an Origin must match an
+explicit entry in MCP_ALLOWED_ORIGINS (comma-separated, no spaces).
 
-Before public deployment, add request limits for account creation and login, configure persistent secrets, and test user isolation on cart and order operations.
+The tool registry derives JSON schemas from Pydantic models. Pydantic validates
+each call before a worker thread opens its own SQLAlchemy session. The SDK
+checks structured results against the published output schema. Restaurant
+descriptions stay outside the tool output. The database owns checkout state
+across calls, including expiry, amount approval and single use.
+
+A valid ID and confirmed=true establish what the client submitted. They cannot
+prove what a person said to an external assistant. Genie must display the preview,
+wait for an explicit reply and ask again after high-value approval.
