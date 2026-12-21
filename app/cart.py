@@ -110,7 +110,7 @@ class CartService:
     def view(self) -> CartView:
         return self._summary(self.quantities, self.cart.max_total)
 
-    def _save(self, proposed: dict[str, int], limit: int | None) -> CartView:
+    def _stage(self, proposed: dict[str, int], limit: int | None) -> CartView:
         # Validate the complete proposed cart before writing any change.
         if not proposed:
             limit = None
@@ -133,6 +133,10 @@ class CartService:
             else:
                 self.db.add(CartItem(user_id=self.user_id, dish_id=key, quantity=quantity))
         result.version = self.cart.version
+        return result
+
+    def _save(self, proposed: dict[str, int], limit: int | None) -> CartView:
+        result = self._stage(proposed, limit)
         self.db.commit()
         return result
 
@@ -169,6 +173,10 @@ class CartService:
         proposed = self.quantities.copy()
         del proposed[dish_id]
         return self._save(proposed, self.cart.max_total)
+
+    def stage_checkout_clear(self) -> None:
+        """Clear the cart in the same transaction as the order insert."""
+        self._stage({}, None)
 
     def clear(self) -> CartView:
         return self._save({}, None)

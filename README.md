@@ -2,7 +2,7 @@
 
 India AI Open · AI Engineer Build · Commerce API
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates and per-user carts. Checkout, MCP, Genie chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts and confirmed order placement. The status simulator, cancellation, MCP, Genie chat and intent evaluations are still pending.
 
 ## Run locally on Windows
 
@@ -70,7 +70,33 @@ Expect ₹228 for one portion and ₹456 for two. Setting quantity to three cost
 | DELETE /api/cart/items/{dish_id} | Remove the entire line |
 | DELETE /api/cart | Clear this user's cart and its optional lower limit |
 
-All totals are in rupees. The server enforces a single restaurant per cart and rejects conflicting changes. The extra-confirmation flag above ₹2,000 is informational at this stage. No cart endpoint places an order.
+All totals are in rupees. The server enforces a single restaurant per cart and rejects conflicting changes. No cart endpoint places an order.
+
+## Preview and place a simulated order
+
+Restart the local server to add the order tables. Managed PostgreSQL users can run `python -m app.seed` once to create them. These examples continue from the ₹456 cart above. No payment or real delivery takes place.
+
+1. Request a preview. Read the items, destination, amount, ETA, expiry and next action.
+
+```powershell
+$orders = "$base/api/orders"
+$review = Invoke-RestMethod -Method Post -Uri "$orders/preview" -Headers $headers
+$review.cart | ConvertTo-Json -Depth 5
+$review.delivery
+$review.next_action
+$review.expires_at
+```
+
+2. If the next action is `approve_amount`, ask the user to approve the exact rupee total. After approval, POST to `/api/orders/approve-amount` with the current `confirmation_id` and integer `approved_total`. Use the returned preview and its new ID for the next step. The original five-minute deadline still applies. For ₹2,000 or less, skip this step.
+3. Only after the user confirms the final preview, run the following with the latest review. The request creates an order and empties the cart.
+
+```powershell
+$body = @{confirmation_id = $review.confirmation_id; confirmed = $true} | ConvertTo-Json
+$placed = Invoke-RestMethod -Method Post -Uri "$orders/place" -Headers $headers -ContentType "application/json" -Body $body
+Invoke-RestMethod -Uri "$orders/$($placed.order_id)" -Headers $headers
+```
+
+Expect HTTP 201 and a PLACED receipt. An expired ID gives 410. A duplicate, superseded or foreign ID, an edited cart, a changed destination or a missing amount approval gives 409. Missing required fields give 422. A fresh preview supersedes any prior one for this user. Treat confirmation IDs, bearer tokens and delivery details as private.
 
 ## Run the integration tests
 

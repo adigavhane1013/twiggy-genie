@@ -17,6 +17,7 @@ FastAPI routes use SQLAlchemy sessions backed by PostgreSQL. The local launcher 
 | app/delivery.py | Store account-specific delivery pins and estimate travel time |
 | app/cart_api.py | Bind authenticated HTTP requests to typed cart operations |
 | app/cart.py | Validate and persist per-user carts, totals, versions and estimates |
+| app/checkout.py | Bind previews to the authenticated cart, check approvals and store order receipts |
 | app/main.py | Mount the routes and expose the catalogue counts |
 
 ## Identity
@@ -43,8 +44,16 @@ An edit first builds a proposed set of lines. The service validates the complete
 
 The simulator uses one restaurant per cart. It assumes parallel preparation, including repeated portions, and adds a single trip to the longest preparation time. Removing the last item allows a new restaurant. Replacing the sole line can also switch restaurants. A restaurant that closes after items were added blocks further additions and has a null ETA.
 
+## Checkout
+
+The latest preview for each account is stored in order_confirmations. A random UUID identifies it. The record expires five minutes after preview and contains the server-computed cart, version, amount, address, delivery point and estimate. Editing a cart and restoring its old quantity changes the version twice. Saving or clearing a delivery pin invalidates the preview even if the ETA stays the same.
+
+The caller must explicitly set confirmed to true for placement. Above ₹2,000, a separate request must first approve the exact amount. That step rotates the ID without extending its expiry. A caller can assert approval through the API. Genie must separately wait for the actual user response at each step. A confirmation ID alone cannot establish human consent.
+
+Cart edits, pin writes, previews and placement acquire the same account lock. Final validation recomputes eligibility, prices, availability and delivery information. The database stores the order, copies the original line prices to order_items, consumes the preview and empties the cart within one transaction. A unique constraint on user and cart version prevents duplicate placement. If the transaction fails, none of those writes take effect. Receipt queries filter by both order and authenticated owner.
+
 ## Next components
 
-The commerce service will enforce diet, allergens, budget, restaurant availability and order confirmation for all clients. The remote MCP endpoint will expose that service to Genie and external clients. Genie will connect through MCP and require explicit approval before placement. The token endpoint alone does not provide MCP support.
+Placed orders currently remain at PLACED. The simulator and cancellation policy come next. The remote MCP endpoint will expose that service to Genie and external clients. Genie will connect through MCP and require explicit approval before placement. The token endpoint alone does not provide MCP support.
 
 Before public deployment, add request limits for account creation and login, configure persistent secrets, and test user isolation on cart and order operations.

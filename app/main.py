@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from .auth import DB, router
 from .cart_api import router as cart_router
+from .checkout import router as checkout_router
 from .delivery import router as delivery_router
 from .menu import router as menu_router
 from .models import Dish, Restaurant
@@ -13,6 +14,7 @@ from .restaurants import router as restaurants_router
 app = FastAPI(title="Twiggy Commerce API", version="0.1.0")
 app.include_router(router)
 app.include_router(cart_router)
+app.include_router(checkout_router)
 app.include_router(delivery_router)
 app.include_router(restaurants_router)
 app.include_router(menu_router)

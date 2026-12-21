@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from .auth import DB, Preferences, current_id, profile
-from .models import DeliveryPin, Restaurant
+from .models import DeliveryPin, OrderConfirmation, Profile, Restaurant
 
 router = APIRouter(prefix="/api/profile", tags=["Delivery"])
 SPEED_KMH = 20
@@ -64,10 +64,17 @@ def destination(db: DB, user_id: Annotated[UUID, Depends(current_id)],
     return city_point(db, user.city)
 
 
+def lock_destination_change(db: DB, user_id: UUID) -> None:
+    # Serialize pin changes with checkout, even when a pin is being added for the first time.
+    db.execute(select(Profile.user_id).where(Profile.user_id == user_id).with_for_update())
+    db.execute(delete(OrderConfirmation).where(OrderConfirmation.user_id == user_id))
+
+
 @router.put("/location")
 def save_location(pin: Pin, db: DB, user_id: Annotated[UUID, Depends(current_id)],
                   _user: Annotated[Preferences, Depends(profile)]) -> Destination:
     """Set the delivery pin for the signed-in account. Use the pin at the delivery address."""
+    lock_destination_change(db, user_id)
     coords = pin.model_dump()
     statement = insert(DeliveryPin).values(user_id=user_id, **coords)
     db.execute(statement.on_conflict_do_update(index_elements=["user_id"], set_=coords))
@@ -79,6 +86,7 @@ def save_location(pin: Pin, db: DB, user_id: Annotated[UUID, Depends(current_id)
 def clear_location(db: DB, user_id: Annotated[UUID, Depends(current_id)],
                    user: Annotated[Preferences, Depends(profile)]) -> Destination:
     """Remove the signed-in user's pin and switch back to the city estimate."""
+    lock_destination_change(db, user_id)
     db.execute(delete(DeliveryPin).where(DeliveryPin.user_id == user_id))
     db.commit()
     return city_point(db, user.city)
