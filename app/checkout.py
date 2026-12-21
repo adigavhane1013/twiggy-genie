@@ -13,6 +13,7 @@ from .cart import CartLine, CartService, CartView
 from .cart_api import MyCart
 from .delivery import Destination, destination
 from .models import Order, OrderConfirmation, OrderItem
+from .tracking import current_order
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
 PREVIEW_TTL = timedelta(minutes=5)
@@ -168,7 +169,7 @@ def place_order(body: PlaceRequest, cart: MyCart) -> Receipt:
 
 @router.get("/{order_id}")
 def get_order(order_id: UUID, db: DB, user_id: Annotated[UUID, Depends(current_id)]) -> Receipt:
-    order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == user_id))
-    if order is None:
-        raise HTTPException(404, "Order not found")
-    return receipt(db, order)
+    order = current_order(db, user_id, order_id)
+    result = receipt(db, order)
+    db.commit()
+    return result

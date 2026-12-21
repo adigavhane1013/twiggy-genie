@@ -2,7 +2,7 @@
 
 India AI Open · AI Engineer Build · Commerce API
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts and confirmed order placement. The status simulator, cancellation, MCP, Genie chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. MCP, Genie chat and intent evaluations are still pending.
 
 ## Run locally on Windows
 
@@ -97,6 +97,40 @@ Invoke-RestMethod -Uri "$orders/$($placed.order_id)" -Headers $headers
 ```
 
 Expect HTTP 201 and a PLACED receipt. An expired ID gives 410. A duplicate, superseded or foreign ID, an edited cart, a changed destination or a missing amount approval gives 409. Missing required fields give 422. A fresh preview supersedes any prior one for this user. Treat confirmation IDs, bearer tokens and delivery details as private.
+
+## Track and cancel simulated orders
+
+Restart the local server and sign in again after applying the lifecycle patch. The local launcher rotates its JWT key each time. A normal login restores access to that account's orders. Calling the evaluator token endpoint always creates a separate user with empty history.
+
+Use the checkout example above to create a fresh test order. Use the same bearer token to run the following PowerShell commands.
+
+```powershell
+Invoke-RestMethod -Uri "$orders/$($placed.order_id)/track" -Headers $headers
+Invoke-RestMethod -Uri "$orders" -Headers $headers
+```
+
+| Elapsed demo time | Order status | Can cancel |
+|---|---|---|
+| 0 to under 15 seconds | PLACED | Yes |
+| 15 to under 30 seconds | ACCEPTED | Yes |
+| 30 to under 60 seconds | PREPARING | No |
+| 60 to under 90 seconds | OUT_FOR_DELIVERY | No |
+| 90 seconds and later | DELIVERED | No |
+
+For a cancellation test, run this on a fresh order before the 30-second cutoff.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$orders/$($placed.order_id)/cancel" -Headers $headers
+```
+
+A cancellation is final. Calling cancel again returns the same CANCELLED status. Late cancellations return HTTP 409. The simulator uses accelerated demo seconds, while the receipt retains the original estimated delivery minutes. Existing active orders catch up on startup based on their stored placement times.
+
+| Method and path | Returns |
+|---|---|
+| GET /api/orders | Your orders, newest first. Optional limit (1–100, default 20) and offset (default 0) |
+| GET /api/orders/{order_id} | Your detailed receipt with the current status |
+| GET /api/orders/{order_id}/track | Current status, cancellation eligibility, next stage and scheduled UTC time |
+| POST /api/orders/{order_id}/cancel | Cancellation result. No body required |
 
 ## Run the integration tests
 

@@ -18,6 +18,8 @@ FastAPI routes use SQLAlchemy sessions backed by PostgreSQL. The local launcher 
 | app/cart_api.py | Bind authenticated HTTP requests to typed cart operations |
 | app/cart.py | Validate and persist per-user carts, totals, versions and estimates |
 | app/checkout.py | Bind previews to the authenticated cart, check approvals and store order receipts |
+| app/lifecycle.py | Calculate the simulated stage and persist due changes in PostgreSQL |
+| app/tracking.py | Fetch user-scoped history, track an order and apply the cancellation policy |
 | app/main.py | Mount the routes and expose the catalogue counts |
 
 ## Identity
@@ -52,8 +54,16 @@ The caller must explicitly set confirmed to true for placement. Above ₹2,000, 
 
 Cart edits, pin writes, previews and placement acquire the same account lock. Final validation recomputes eligibility, prices, availability and delivery information. The database stores the order, copies the original line prices to order_items, consumes the preview and empties the cart within one transaction. A unique constraint on user and cart version prevents duplicate placement. If the transaction fails, none of those writes take effect. Receipt queries filter by both order and authenticated owner.
 
+## Order lifecycle
+
+FastAPI starts a background task after a startup catch-up pass. Every two seconds it checks for active orders that have reached their next milestone. PostgreSQL row locks with SKIP LOCKED let concurrent workers leave busy orders to the worker handling them. Synchronous database operations run in a worker thread. Shutdown signals the task to exit.
+
+The simulator uses elapsed UTC time since placement. A restart can skip past missed milestones without restarting the clock. Progress never moves backwards, and CANCELLED stays final. This compressed 90-second schedule is independent of the original distance-based ETA.
+
+The history query reads only the authenticated user's page and calculates current stages at read time. Tracking, receipt lookup and cancellation lock the requested order by owner and ID before checking its current stage. This check prevents an outdated PLACED row from permitting cancellation after 30 seconds. Foreign and unknown orders both return 404. History and tracking omit the delivery address and coordinates.
+
 ## Next components
 
-Placed orders currently remain at PLACED. The simulator and cancellation policy come next. The remote MCP endpoint will expose that service to Genie and external clients. Genie will connect through MCP and require explicit approval before placement. The token endpoint alone does not provide MCP support.
+The remote MCP endpoint will expose that service to Genie and external clients. Genie will connect through MCP and require explicit approval before placement. The token endpoint alone does not provide MCP support.
 
 Before public deployment, add request limits for account creation and login, configure persistent secrets, and test user isolation on cart and order operations.
