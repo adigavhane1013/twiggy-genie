@@ -1,6 +1,11 @@
 """Shared checks against the dietary and allergen labels in Twiggy v1."""
-from .auth import Preferences
-from .models import Dish
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .auth import Preferences
+    from .models import Dish
 
 DIETS = {
     "veg": {"veg"},

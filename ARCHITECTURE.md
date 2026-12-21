@@ -96,3 +96,21 @@ a clear item the agent should ask which dish. For a swap, first check
 get_menu for a suitable replacement and use replace_item to avoid losing
 the original line on failure. The client never retries a failed write.
 A transport failure can leave the outcome unknown, so reconcile before retrying.
+
+## Intent extraction
+
+The standalone parser passes one message and a strict JSON schema to Groq.
+Only the message goes into the user prompt. Profile records, expected outcomes,
+restaurant data, tokens for Twiggy and tool definitions are excluded.
+Pydantic checks types and bounds. The schema has no place_order action or
+confirmation fields. A bare yes is a reply and cannot itself invoke checkout.
+
+The resolver takes the lowest active budget and the union of profile and
+parsed exclusions. Unknown allergens stop resolution. The narrower diet wins,
+with Jain retaining its additional menu restriction. These are planning limits.
+An explicit request for an incompatible dish still needs a refusal or a safe
+alternative during planning. The parser cannot guarantee a constraint was
+extracted correctly. The commerce service remains authoritative.
+
+The CLI uses an empty cart and a sample profile. It makes no commerce calls.
+Elapsed milliseconds cover the outbound model request and validation.

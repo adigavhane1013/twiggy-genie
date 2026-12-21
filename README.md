@@ -204,3 +204,25 @@ with one D0412 in a fresh Pune vegetarian cart with a ₹500 budget.
 | remove_item | `{"dish_id":"D0410"}` | Empty cart |
 
 The normal test command runs the Genie client against a real local MCP server.
+
+## Parse a sample with Groq
+
+In the repository root, add GROQ_API_KEY and GROQ_MODEL=openai/gpt-oss-20b to
+the ignored .env file. Leave the template key blank. Each command below sends
+one message to Groq and consumes provider quota. Use only demo data. No server
+or database is required.
+
+```powershell
+python -m app.genie.check_intent --sample 1
+python -m app.genie.check_intent --sample 11
+python -m app.genie.check_intent --sample 1 --text "Kuch spicy veg chahiye, 250 ke andar, peanut nahi"
+```
+
+Sample 1 should extract a ₹300 cap, a 30-minute ETA, vegetarian food, peanut
+exclusion and a minimum spice level of 3. For sample 11, “make it two” needs a
+question because this standalone check assumes an empty cart. The tool prints
+the raw parsed intent separately from the effective profile limits. A profile
+restriction can mask an extraction mistake, so inspect both.
+
+The offline test suite mocks Groq. Archive readability and parser contracts
+do not measure live model accuracy or end-to-end ordering success.
