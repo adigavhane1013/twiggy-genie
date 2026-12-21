@@ -1,0 +1,26 @@
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
+
+from .auth import DB, router
+from .models import Dish, Restaurant
+
+app = FastAPI(title="Twiggy Commerce API", version="0.1.0")
+app.include_router(router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # Keep submitted credentials out of validation responses.
+    issues = [{"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse({"detail": issues}, status_code=422)
+
+
+@app.get("/health")
+def health(db: DB):
+    return {
+        "restaurants": db.scalar(select(func.count()).select_from(Restaurant)),
+        "dishes": db.scalar(select(func.count()).select_from(Dish)),
+        "cities": db.scalar(select(func.count(Restaurant.city.distinct()))),
+    }
