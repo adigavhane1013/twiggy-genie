@@ -31,6 +31,18 @@ class MenuRequest(menu.MenuFilters):
     restaurant_id: str = Field(pattern=r"^R[0-9]{3}$")
 
 
+class CartItemRequest(Empty):
+    dish_id: cart_api.DishID
+
+
+class QuantityRequest(cart_api.SetQuantity):
+    dish_id: cart_api.DishID
+
+
+class SwapRequest(cart_api.ReplaceItem):
+    dish_id: cart_api.DishID
+
+
 class OrderRequest(Empty):
     order_id: UUID
 
@@ -42,6 +54,9 @@ TOOLS = {
     "get_menu": (MenuRequest, menu.Menu, "List dishes matching your profile and filters."),
     "view_cart": (Empty, CartView, "Read your cart, total in INR and delivery estimate."),
     "add_to_cart": (cart_api.AddItem, CartView, "Add portions. max_total can lower the budget."),
+    "set_quantity": (QuantityRequest, CartView, "Set the exact portion count of an existing dish."),
+    "replace_item": (SwapRequest, CartView, "Swap a cart dish, keeping its portion count."),
+    "remove_item": (CartItemRequest, CartView, "Remove a whole cart line on request."),
     "preview_order": (Empty, checkout.Preview,
                       "Show this preview to the user. Follow next_action before placing."),
     "approve_amount": (checkout.AmountApproval, checkout.Preview,
@@ -84,6 +99,12 @@ def execute(name, args, owner):
             return cart.view()
         if name == "add_to_cart":
             return cart_api.add_to_cart(args, cart)
+        if name == "set_quantity":
+            return cart.set_quantity(args.dish_id, args.quantity)
+        if name == "replace_item":
+            return cart.replace(args.dish_id, args.new_dish_id)
+        if name == "remove_item":
+            return cart.remove(args.dish_id)
         if name == "preview_order":
             return checkout.preview_order(cart)
         if name == "approve_amount":

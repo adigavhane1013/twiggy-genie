@@ -1,38 +1,16 @@
 """Use the official SDK client against a real loopback HTTP socket."""
 import asyncio
-import socket
-import threading
-import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import httpx
 import pytest
-import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from app.main import app
-
-
-@pytest.fixture(scope="module")
-def url():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", ws="none"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-        thread.start()
-        try:
-            for _ in range(500):
-                if server.started:
-                    break
-                time.sleep(0.02)
-            assert server.started
-            yield f"http://127.0.0.1:{port}"
-        finally:
-            server.should_exit = True
-            thread.join(timeout=10)
+@pytest.fixture
+def url(mcp_base):
+    return mcp_base
 
 
 @asynccontextmanager

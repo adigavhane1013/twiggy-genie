@@ -2,7 +2,7 @@
 
 India AI Open · AI Engineer Build · Commerce API
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. Genie chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. The Genie MCP client is implemented. Natural-language chat and intent evaluations are still pending.
 
 ## Run locally on Windows
 
@@ -185,3 +185,22 @@ Try these calls for the Pune evaluator profile. All orders are simulated.
 
 Run `python dev.py --test` for automated checks. The MCP tests start Uvicorn on
 a temporary loopback port and use the official Python MCP client over HTTP.
+
+## Genie MCP client
+
+Genie uses the same authenticated endpoint as Inspector. Local development
+defaults to `http://127.0.0.1:8000/mcp`. For a separate deployment configure
+`TWIGGY_MCP_URL` with the trusted HTTPS endpoint on the backend. Never put
+a user's token in project files. No model key is needed for client tests.
+
+Inspector now lists twelve tools. Three additional cart edits use the same
+validation and per-user cart lock as the REST endpoints. To try them, start
+with one D0412 in a fresh Pune vegetarian cart with a ₹500 budget.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| set_quantity | `{"dish_id":"D0412","quantity":2}` | Two portions even if repeated |
+| replace_item | `{"dish_id":"D0412","new_dish_id":"D0410"}` | Two D0410 portions |
+| remove_item | `{"dish_id":"D0410"}` | Empty cart |
+
+The normal test command runs the Genie client against a real local MCP server.

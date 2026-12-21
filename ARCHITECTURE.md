@@ -80,3 +80,19 @@ across calls, including expiry, amount approval and single use.
 A valid ID and confirmed=true establish what the client submitted. They cannot
 prove what a person said to an external assistant. Genie must display the preview,
 wait for an explicit reply and ask again after high-value approval.
+
+## Genie client and planned conversation flow
+
+Each turn opens a fresh client session using the caller's bearer token.
+Cart state lives in PostgreSQL across turns. The tool registry is discovered
+over MCP. A local allowlist limits what a future model can call. Amount
+approval, placement and cancellation stay out of the model's dispatcher.
+The next module must handle these decisions from explicit user replies and
+server-held state. Tool traces record name, success and elapsed milliseconds
+without credentials, arguments, addresses or confirmation IDs.
+
+For “make it two”, a single known cart line allows set_quantity. Without
+a clear item the agent should ask which dish. For a swap, first check
+get_menu for a suitable replacement and use replace_item to avoid losing
+the original line on failure. The client never retries a failed write.
+A transport failure can leave the outcome unknown, so reconcile before retrying.
