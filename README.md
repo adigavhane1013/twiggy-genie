@@ -298,3 +298,27 @@ alongside text in each subsequent request. A stale reply_to returns HTTP 409.
 Only a direct affirmative reply bound to the current preview can advance
 checkout. Intervening turns consume that opportunity. Request a fresh
 preview before confirming. The client never needs a commerce confirmation ID.
+
+## Watch live chat and delivery events
+
+Restart the API with `python dev.py`. In another activated terminal use
+`python -m app.genie.live`. This creates a fresh local test account.
+Try "Order one Kadai Paneer from Masala Kitchen 17", "Make it two", then
+review the cart. Only if the preview is correct, enter "yes" to simulate
+checkout. Type "watch" to follow that order until delivery or cancellation.
+The terminal waits during watch mode. Use "exit" at the chat prompt to quit.
+
+The two HTTP streams use Authorization: Bearer followed by the user token.
+In a browser, use fetch with the header and read the response body incrementally.
+Do not send tokens in URLs. Both routes use text/event-stream.
+
+| Request | Event sequence |
+|---|---|
+| POST /api/genie/chat/stream | Same body as chat. start, then tool_start, tool_end, cart, cart_cleared or text as applicable, then done or error |
+| GET /api/genie/orders/{order_id}/stream | order on connection and each status change, then done on delivery or cancellation |
+
+Append text events for live feedback. Use the chat done payload as the canonical
+response including turn_id for the next reply. Do not append its message twice.
+Replace the displayed cart on cart events and empty it on cart_cleared.
+If the connection fails, check order history and the cart before sending another
+message. Never automatically replay a checkout POST.

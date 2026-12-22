@@ -134,3 +134,105 @@ def test_two_then_swap(chat_user):
     assert swapped["cart"]["items"][0]["quantity"] == 2
     assert swapped["cart"]["items"][0]["dish_id"] == "D0422"
     assert swapped["cart"]["total"] == 456
+
+
+def streamed(http, text, previous=None):
+    from app.genie.live import events
+
+    data = {"text": text, "reply_to": previous["turn_id"] if previous else None}
+    rows = list(events(http, "POST", "/api/genie/chat/stream", json=data))
+    assert rows[0][0] == "start" and rows[-1][0] == "done"
+    assert "confirmation_id" not in str(rows) and "Bearer " not in str(rows)
+    assert [obj for name, obj in rows if name == "tool_end"] == rows[-1][1]["trace"]
+    return rows, rows[-1][1]
+
+
+def test_streaming_checkout(chat_user):
+    a = chat_user()
+    rows, first = streamed(a, "paneer")
+    assert [d["tool"] for n, d in rows if n == "tool_start"][-2:] == [
+        "add_to_cart", "preview_order"]
+    assert any(n == "cart" and d["total"] == 228 for n, d in rows)
+    assert any(n == "text" and "Paneer" in d["text"] for n, d in rows[:-2])
+    rows, second = streamed(a, "two", first)
+    assert second["cart"]["total"] == 456
+    rows, final = streamed(a, "yes", second)
+    assert final["status"] == "placed"
+    assert ("cart_cleared", {}) in rows
+    replay = a.post("/api/genie/chat/stream", json={"text": "yes", "reply_to": second["turn_id"]})
+    assert replay.status_code == 409
+    assert len(a.get("/api/orders").json()["orders"]) == 1
+
+
+def test_stream_amount_approval(chat_user):
+    a = chat_user(2500)
+    _, first = streamed(a, "sweets")
+    _, approval = streamed(a, "yes", first)
+    assert approval["next_action"] == "confirm_order"
+    assert a.get("/api/orders").json()["orders"] == []
+    _, final = streamed(a, "yes", approval)
+    assert final["status"] == "placed"
+
+
+def test_stream_before_completion(chat_user, monkeypatch):
+    import asyncio
+    import threading
+    from app.genie.client import GenieClient
+    from app.genie.live import events
+
+    a = chat_user()
+    release = threading.Event()
+    invoke = GenieClient._invoke
+
+    async def pause(self, name, arguments):
+        if name == "preview_order":
+            assert await asyncio.to_thread(release.wait, 8)
+        return await invoke(self, name, arguments)
+
+    monkeypatch.setattr(GenieClient, "_invoke", pause)
+    stream = events(a, "POST", "/api/genie/chat/stream", json={"text": "paneer"})
+    try:
+        for name, data in stream:
+            if name == "cart" and data["total"] == 228:
+                break
+        else:
+            pytest.fail("No cart event before preview")
+        assert a.post("/api/genie/chat", json={"text": "cart"}).status_code == 409
+    finally:
+        release.set()
+    assert list(stream)[-1][0] == "done"
+
+
+def test_order_stream_cancel_and_isolation(chat_user):
+    from app.genie.live import events
+
+    a, b = chat_user(), chat_user()
+    receipt = send(a, "yes", send(a, "paneer"))
+    oid = receipt["order"]["order_id"]
+    path = f"/api/genie/orders/{oid}/stream"
+    assert b.get(path).status_code == 404
+    feed = events(a, "GET", path)
+    assert next(feed)[1]["status"] in {"PLACED", "ACCEPTED"}
+    a.post(f"/api/orders/{oid}/cancel").raise_for_status()
+    assert [(k, obj["status"]) for k, obj in feed] == [
+        ("order", "CANCELLED"), ("done", "CANCELLED")]
+
+
+def test_delivered_stream_closes(chat_user, monkeypatch):
+    from app import lifecycle
+    from app.genie.live import events
+
+    a = chat_user()
+    receipt = send(a, "yes", send(a, "paneer"))
+    oid = receipt["order"]["order_id"]
+    monkeypatch.setattr(lifecycle, "STAGES", ((0, "PLACED"), (0, "DELIVERED")))
+    rows = list(events(a, "GET", f"/api/genie/orders/{oid}/stream"))
+    assert [(k, obj["status"]) for k, obj in rows] == [
+        ("order", "DELIVERED"), ("done", "DELIVERED")]
+
+
+def test_stream_requires_auth(mcp_base):
+    from uuid import uuid4
+    with httpx.Client(base_url=mcp_base, trust_env=False) as http:
+        assert http.post("/api/genie/chat/stream", json={"text": "cart"}).status_code == 401
+        assert http.get(f"/api/genie/orders/{uuid4()}/stream").status_code == 401

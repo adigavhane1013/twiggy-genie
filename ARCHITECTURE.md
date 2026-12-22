@@ -163,3 +163,23 @@ from the same restaurant. It re-reads live menus and carries forward earlier
 diet, allergy, price and ETA limits. An explicit request for a milder dish
 replaces the earlier spice minimum. Multi-line edits and free-form history
 recall remain outside this demo.
+
+## Live responses
+
+The JSON and SSE chat endpoints reserve and execute the same turn. Each SSE
+POST has its own event queue. A task owns the turn while the HTTP response
+drains that queue. Disconnecting does not cancel an already submitted mutation.
+The task finishes the turn and releases the lease. Each chat stream terminates
+after one reply. Streaming starts with a status event. The structured model
+call returns as one result. Natural-language updates are generated from actual
+tool results as they arrive. No model tokens or model reasoning are streamed.
+
+The SDK wrapper emits tool names, success and duration without arguments or
+raw previews. The final authenticated result contains the delivery details
+needed to review checkout. Proxies must permit streaming and disable buffering.
+A browser can subscribe to the order stream independently of the chat POST.
+The server samples the simulator every two seconds, rechecks the bearer and
+owner and releases its database session between reads. Only changed stages are
+sent. Reconnecting returns the current snapshot, without replaying history.
+This polling approach is sized for the demo. Each active watcher adds database
+reads and a production service would benefit from shared notifications.

@@ -1,7 +1,7 @@
 """One authenticated MCP connection per Genie turn. No shared user state."""
 import os
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from time import perf_counter
 
 import httpx
@@ -36,6 +36,7 @@ class GenieClient:
             for tool in tools if tool.name in MODEL_TOOLS
         }
         self.trace: list[Trace] = []
+        self.emit = None
 
     async def call(self, name: str, **arguments) -> dict:
         """Dispatch a model tool call. Never route model output to decision methods."""
@@ -53,6 +54,8 @@ class GenieClient:
         raise ToolError("Unknown confirmation step")
 
     async def _invoke(self, name, arguments):
+        if self.emit:
+            self.emit("tool_start", {"tool": name})
         start = perf_counter()
         ok = False
         try:
@@ -66,7 +69,27 @@ class GenieClient:
             ok = True
             return response.structuredContent
         finally:
-            self.trace.append(Trace(name, ok, round(1000 * (perf_counter() - start))))
+            trace = Trace(name, ok, round(1000 * (perf_counter() - start)))
+            self.trace.append(trace)
+            if self.emit:
+                self.emit("tool_end", asdict(trace))
+                if ok:
+                    self.publish(name, response.structuredContent)
+
+    def publish(self, name, data):
+        # Never stream raw arguments, preview credentials or arbitrary tool results.
+        if name in {"view_cart", "add_to_cart", "set_quantity", "replace_item", "remove_item"}:
+            self.emit("cart", data)
+        elif name in {"preview_order", "approve_amount"}:
+            self.emit("cart", data["cart"])
+        elif name == "place_order":
+            self.emit("cart_cleared", {})
+        elif name == "search_restaurants":
+            self.emit("text", {"text": f"Found {data['count']} matching restaurants. "})
+        if name in {"add_to_cart", "set_quantity", "replace_item"}:
+            lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in data["items"])
+            self.emit("text", {"text": f"{lines} from {data['restaurant_name']}. "
+                                       f"Estimated delivery in {data['eta_minutes']} minutes. "})
 
 
 @asynccontextmanager

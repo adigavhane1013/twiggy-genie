@@ -9,6 +9,7 @@ from .cart_api import router as cart_router
 from .checkout import router as checkout_router
 from .delivery import router as delivery_router
 from .genie.chat import router as genie_router
+from .genie.stream import router as stream_router
 from .mcp_server import MCPTransport, lifespan
 from .menu import router as menu_router
 from .models import Dish, Restaurant
@@ -18,6 +19,7 @@ from .tracking import router as tracking_router
 app = FastAPI(title="Twiggy Commerce API", version="0.2.0", lifespan=lifespan)
 app.include_router(router)
 app.include_router(genie_router)
+app.include_router(stream_router)
 app.include_router(cart_router)
 app.include_router(checkout_router)
 app.include_router(tracking_router)

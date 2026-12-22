@@ -61,8 +61,13 @@ def finish_turn(owner, turn, memory):
 async def chat(body: Message, owner: Annotated[UUID, Depends(current_id)],
                auth: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]):
     turn, user, memory, pending = await run_in_threadpool(start_turn, owner, body.reply_to)
+    return await run_turn(body, owner, auth, turn, user, memory, pending)
+
+
+async def run_turn(body, owner, auth, turn, user, memory, pending, emit=None):
     try:
         async with connect(auth.credentials) as client:
+            client.emit = emit
             try:
                 result = await respond(client, user, memory, body.text, pending)
             except (ToolError, IntentError) as exc:
