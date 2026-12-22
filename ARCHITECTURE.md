@@ -218,3 +218,24 @@ and any proposed items. The count safely_handled_unavailable is a subset
 of strict failures. Adding it to task success would misrepresent the result.
 Run a fresh evaluation to collect this metric. Older reports lack this
 evidence and should not be combined with the updated agent.
+
+## Preference memory
+
+Genie recognizes explicit English and Hinglish history requests before
+model extraction. The chat server calls the same typed MCP tools as
+external clients. Neither a transcript nor a model prediction identifies
+the owner. Each query filters by the authenticated user. The history
+tool returns a single meal without delivery addresses or credentials.
+It excludes cancelled and in-progress receipts, accounting for the
+simulator clock between database updates.
+
+The grouping key combines restaurant ID with sorted dish IDs and
+quantities. Names, prices and receipt addresses are excluded from the
+key. An exact restaurant filter is applied before the 50-delivery limit.
+The profile lock protects repeat_to_cart. It checks the receipt owner,
+delivery status, cart version and emptiness, then validates the complete
+basket against current prices, budget, city, availability, diet and
+allergen labels before committing. A blocked line prevents the entire
+write. A separate preview uses the current destination and checks the
+resulting version. Existing confirmation rules still apply, including
+the second approval above ₹2,000.

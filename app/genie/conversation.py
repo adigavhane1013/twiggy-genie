@@ -146,9 +146,72 @@ async def select_dish(client, profile, memory, suggestions, index):
     return show(memory, preview)
 
 
+def history_request(text):
+    """Recognize complete phrases only. Never discard extra instructions on a reorder."""
+    text = " ".join(text.rstrip("?").split()).removeprefix("please ").removesuffix(" please")
+    phrase, _, restaurant = text.partition(" from ")
+    if phrase in {"what did i order last time", "show my last order", "my last order",
+                  "what was my last order", "pichla order dikhao"}:
+        return "last", False, restaurant
+    if phrase in {"what is my usual", "what's my usual", "show my usual", "my usual",
+                  "suggest something based on my past orders", "mera usual kya hai"}:
+        return "usual", False, restaurant
+    if phrase in {"repeat my previous order", "repeat my last order", "reorder my last order",
+                  "order the same as last time", "pichla order repeat karo", "same as last time"}:
+        return "last", True, restaurant
+    if phrase in {"order my usual", "get me my usual", "reorder my usual",
+                  "mera usual order kar do", "mera usual order kardo"}:
+        return "usual", True, restaurant
+    return None
+
+
+async def recall_meal(client, memory, request):
+    mode, reorder, restaurant = request
+    args = {"mode": mode}
+    if restaurant:
+        args["restaurant"] = restaurant
+    meal = (await client.call("get_order_memory", **args))["meal"]
+    if not meal:
+        where = " from that restaurant" if restaurant else ""
+        return stop("clarify", f"No delivered orders{where} yet. What would you like to try?")
+    lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in meal["items"])
+    count = meal["occurrences"]
+    if mode == "usual" and count > 1:
+        label = f"Your usual ({count} deliveries)"
+    elif mode == "usual":
+        label = "No repeat yet. Your last delivery"
+    else:
+        label = "Your last delivery"
+    description = (f"{label} was {lines} from {meal['restaurant_name']} "
+                   f"for ₹{meal['previous_total']}.")
+    if not reorder or (mode == "usual" and count == 1):
+        suffix = f" from {meal['restaurant_name']}" if restaurant else ""
+        command = "Repeat my last order" if mode == "last" or count == 1 else "Order my usual"
+        return stop("history", f'{description} Say “{command}{suffix}” for a current preview.')
+    cart = await client.call("view_cart")
+    if cart["items"]:
+        return stop("clarify", "Your cart already has items. Would you like to review it?")
+    updated = await client.call("repeat_to_cart", order_id=meal["order_id"],
+                                expected_version=cart["version"])
+    memory.pop("constraints", None)
+    preview = await client.call("preview_order")
+    if updated["version"] != preview["cart"]["version"]:
+        return stop("blocked", "Your cart changed. Please review it again.")
+    result = show(memory, preview)
+    if meal["previous_total"] != updated["total"]:
+        result["message"] = f"Previous total ₹{meal['previous_total']}. " + result["message"]
+    return result
+
+
 async def respond(client, profile, memory, text, pending):
     answer = reply(text)
     suggestions = memory.pop("suggestions", None)
+    request = history_request(answer)
+    if request:
+        return await recall_meal(client, memory, request)
+    if re.search(r"\b(usual|repeat my (?:last|previous) order|reorder my last order)\b", answer):
+        return stop("clarify", "I can't safely apply those changes to a past order. "
+                    "What dish and restrictions should I search for instead?")
     index = selection(answer)
     if index is not None:
         return await select_dish(client, profile, memory, suggestions, index)

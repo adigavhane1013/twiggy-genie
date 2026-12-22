@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import auth, cart_api, checkout, lifecycle, menu, restaurants, tracking
+from . import auth, cart_api, checkout, lifecycle, menu, order_memory, restaurants, tracking
 from .cart import CartService, CartView
 from .db import engine
 from .delivery import destination
@@ -66,6 +66,11 @@ TOOLS = {
     "place_order": (checkout.PlaceRequest, checkout.Receipt,
                     "Only after a separate explicit yes to the current preview, set "
                     "confirmed=true and use its unexpired confirmation_id."),
+    "get_order_memory": (order_memory.Recall, order_memory.Memory,
+                         "Read your last or most frequent delivered meal, optionally by restaurant."),
+    "repeat_to_cart": (order_memory.Repeat, CartView,
+                       "On request only, copy your delivered meal into an empty cart at current "
+                       "prices. Always preview again and ask for confirmation."),
     "track_order": (OrderRequest, tracking.Tracking, "Track one of your orders."),
     "cancel_order": (OrderRequest, tracking.Tracking,
                      "Cancel your order before preparation if requested."),
@@ -90,12 +95,16 @@ def execute(name, args, owner):
             if name == "get_menu":
                 return menu.get_menu(db, user, args.restaurant_id, args, target)
             return restaurants.search_restaurants(db, user, args, target)
+        if name == "get_order_memory":
+            return order_memory.recall(db, owner, args)
         if name == "track_order":
             return tracking.track_order(args.order_id, db, owner)
         if name == "cancel_order":
             return tracking.cancel_order(args.order_id, db, owner)
 
         cart = CartService(db, owner)
+        if name == "repeat_to_cart":
+            return order_memory.repeat(cart, args)
         if name == "view_cart":
             return cart.view()
         if name == "add_to_cart":

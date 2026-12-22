@@ -174,6 +174,18 @@ class CartService:
         del proposed[dish_id]
         return self._save(proposed, self.cart.max_total)
 
+    def restore(self, quantities: dict[str, int], restaurant_id: str, version: int) -> CartView:
+        """Restore all lines or none under the existing profile lock."""
+        if self.cart.version != version or self.quantities:
+            raise HTTPException(409, "Your cart changed or already has items. Please review it.")
+        if not quantities:
+            raise HTTPException(409, "No items to repeat")
+        result = self._stage(quantities, None)
+        if result.restaurant_id != restaurant_id:
+            raise HTTPException(409, "The original restaurant no longer offers this meal")
+        self.db.commit()
+        return result
+
     def stage_checkout_clear(self) -> None:
         """Clear the cart in the same transaction as the order insert."""
         self._stage({}, None)

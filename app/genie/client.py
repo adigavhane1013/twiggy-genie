@@ -12,6 +12,7 @@ from mcp.client.streamable_http import streamable_http_client
 MODEL_TOOLS = frozenset({
     "search_restaurants", "get_menu", "view_cart", "add_to_cart", "set_quantity",
     "replace_item", "remove_item", "preview_order", "track_order",
+    "get_order_memory", "repeat_to_cart",
 })
 DECISION_TOOLS = frozenset({"approve_amount", "place_order", "cancel_order"})
 
@@ -78,7 +79,7 @@ class GenieClient:
 
     def publish(self, name, data):
         # Never stream raw arguments, preview credentials or arbitrary tool results.
-        if name in {"view_cart", "add_to_cart", "set_quantity", "replace_item", "remove_item"}:
+        if name in {"view_cart", "repeat_to_cart", "add_to_cart", "set_quantity", "replace_item", "remove_item"}:
             self.emit("cart", data)
         elif name in {"preview_order", "approve_amount"}:
             self.emit("cart", data["cart"])
@@ -86,7 +87,7 @@ class GenieClient:
             self.emit("cart_cleared", {})
         elif name == "search_restaurants":
             self.emit("text", {"text": "I checked nearby restaurants. "})
-        if name in {"add_to_cart", "set_quantity", "replace_item"}:
+        if name in {"repeat_to_cart", "add_to_cart", "set_quantity", "replace_item"}:
             lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in data["items"])
             self.emit("text", {"text": f"{lines} from {data['restaurant_name']}. "
                                        f"Estimated delivery in {data['eta_minutes']} minutes. "})

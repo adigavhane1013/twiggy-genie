@@ -290,6 +290,7 @@ function App() {
   const { profile: p, token } = account;
   const entries = chats.find((c) => c.id === selected)?.entries || [];
   const last = entries.at(-1);
+  const hasDelivery = orders.some((o) => o.status === "DELIVERED");
   const activeOrders = orders.filter(
     (o) => !["CANCELLED", "DELIVERED"].includes(o.status),
   );
@@ -706,6 +707,12 @@ function App() {
                 ))}
               </div>
               <div className="ideas">
+                {hasDelivery && (
+                  <button className="chip" onClick={() => send("Show my usual")}>
+                    <ReceiptText />
+                    My usual
+                  </button>
+                )}
                 <button
                   className="chip"
                   onClick={() => write("Find me a meal under ₹200")}
@@ -836,6 +843,22 @@ function App() {
             </div>
           ) : page === "orders" ? (
             <div className="space-y-4">
+              {hasDelivery && (
+                <div className="flex flex-wrap gap-2">
+                  <button className="chip" disabled={busy}
+                    onClick={() => send("What did I order last time?")}>
+                    Last delivery
+                  </button>
+                  <button className="chip" disabled={busy}
+                    onClick={() => send("Order my usual")}>
+                    Review my usual
+                  </button>
+                  <button className="chip" disabled={busy}
+                    onClick={() => send("Repeat my last order")}>
+                    Review last delivery
+                  </button>
+                </div>
+              )}
               {orders.length ? (
                 orders.map((o) => (
                   <div key={o.order_id}>

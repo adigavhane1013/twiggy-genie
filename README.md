@@ -195,7 +195,7 @@ defaults to `http://127.0.0.1:8000/mcp`. For a separate deployment configure
 `TWIGGY_MCP_URL` with the trusted HTTPS endpoint on the backend. Never put
 a user's token in project files. No model key is needed for client tests.
 
-Inspector now lists twelve tools. Three additional cart edits use the same
+Inspector now lists fourteen tools. Three additional cart edits use the same
 validation and per-user cart lock as the REST endpoints. To try them, start
 with one D0412 in a fresh Pune vegetarian cart with a ₹500 budget.
 
@@ -480,3 +480,30 @@ lacked those matches. Genie offered to try another cuisine and the
 rubric counted all four as failures. Cases 5 and 6 remain unverified
 and count toward the denominator. The benchmark checks first replies
 through preview. It does not establish checkout success or universal safety.
+
+## G2 — Past-order memory
+
+Use one signed-in account across sessions, or keep the same guest tab.
+Starting a new guest session creates a different user. No schema migration
+is required. Memory uses the existing PostgreSQL orders and order_items.
+
+1. Order a meal, confirm it and wait for Delivered. Open **My orders**
+   and select **Last delivery** to recall it without changing your cart.
+2. Ask “Repeat my last order” or use **Review last delivery**. Check
+   current prices, allergens, ETA and destination before confirming.
+3. After two identical deliveries, try “Show my usual”, “Order my usual”,
+   “Mera usual order kar do” or “Order my usual from Masala Kitchen 17”.
+   The restaurant name must match exactly, ignoring case.
+
+The usual is the most frequent identical basket among the last 50
+deliveries, optionally filtered by restaurant first. Ties go to the most
+recent delivery. Without a repeat, Genie describes the last delivery and
+waits for an explicit repeat request. A fresh preview is always required.
+For modified reorders such as “my usual without dairy”, make a new
+request specifying the dish and restrictions. Past purchases are not
+evidence that a dish meets today's requirements.
+
+| MCP tool | Example arguments | Effect |
+|---|---|---|
+| get_order_memory | `{"mode":"usual","restaurant":"Masala Kitchen 17"}` | Read the signed-in user's usual. Use mode last for the most recent delivery. |
+| repeat_to_cart | `{"order_id":"<delivered order UUID>","expected_version":0}` | Use the current version from view_cart. Restore all portions to an empty cart, then call preview_order. |
