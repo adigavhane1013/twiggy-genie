@@ -11,6 +11,10 @@ from app.genie.intent import Intent
 def chat_user(mcp_base, monkeypatch):
     monkeypatch.setenv("TWIGGY_MCP_URL", mcp_base + "/mcp")
     messages = {
+        "spicy": dict(action="search", min_spice=3, max_eta_minutes=30,
+                      max_total=300, exclude_allergens=["dairy"]),
+        "chicken": dict(action="order", dish="Chicken Biryani", diet="nonveg"),
+        "rice": dict(action="order", dish="Jeera Rice", restaurant="Masala Kitchen 17", quantity=3),
         "paneer": dict(action="order", dish="Kadai Paneer", restaurant="Masala Kitchen 17"),
         "one": dict(action="order", dish="Kadai Paneer", restaurant="Masala Kitchen 17",
                     max_total=300, exclude_allergens=["gluten"]),
@@ -236,3 +240,39 @@ def test_stream_requires_auth(mcp_base):
     with httpx.Client(base_url=mcp_base, trust_env=False) as http:
         assert http.post("/api/genie/chat/stream", json={"text": "cart"}).status_code == 401
         assert http.get(f"/api/genie/orders/{uuid4()}/stream").status_code == 401
+
+
+@pytest.mark.parametrize("text,index", [("Pehla wala order kar do", 0), ("second one", 1),
+                                         ("Option 3", 2)])
+def test_exact_recommendation(chat_user, text, index):
+    a = chat_user()
+    first = send(a, "spicy")
+    chosen = first["options"][index]
+    result = send(a, text, first)
+    assert result["status"] == "preview"
+    assert result["cart"]["items"][0]["dish_id"] == chosen["id"]
+    assert result["cart"]["total"] == chosen["price"] <= 300
+    assert [t["tool"] for t in result["trace"]] == [
+        "view_cart", "get_menu", "add_to_cart", "preview_order"]
+    assert not a.get("/api/orders").json()["orders"]
+    if chosen["price"] > 150:
+        assert send(a, "two", result)["status"] == "blocked"
+
+
+def test_selection_requires_current_list(chat_user):
+    a = chat_user()
+    first = send(a, "spicy")
+    assert send(a, "first one")["status"] == "clarify"
+    send(a, "first one", first, 409)
+    assert send(a, "cart")["cart"]["total"] == 0
+    assert conversation.selection("first one without gluten") is None
+
+
+def test_early_diet_and_budget_feedback(chat_user):
+    a = chat_user()
+    result = send(a, "chicken")
+    assert result["status"] == "blocked"
+    assert [t["tool"] for t in result["trace"]] == ["view_cart"]
+    rice = send(a, "rice")
+    assert "₹166" in rice["message"] and "₹500" in rice["message"]
+    assert send(a, "cart")["cart"]["total"] == 0

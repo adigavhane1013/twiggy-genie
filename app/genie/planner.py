@@ -88,6 +88,9 @@ def build_graph(client: GenieClient, profile):
             limits = resolve(intent, profile, cart["budget"])
         except ValueError as exc:
             return stop("blocked", str(exc))
+        meat = {"chicken", "mutton", "fish", "lamb", "beef", "pork"} | INGREDIENTS["shellfish"]
+        if limits.diet != "nonveg" and meat.intersection(words(intent.dish)):
+            return stop("blocked", "That dish conflicts with your diet. Would you like an alternative?")
         for allergen in limits.exclude_allergens:
             if INGREDIENTS.get(allergen, set()).intersection(words(intent.dish)):
                 return stop("blocked", f"That dish conflicts with your {allergen} exclusion. "
@@ -109,7 +112,9 @@ def build_graph(client: GenieClient, profile):
         choices = [r for r in rows["restaurants"] if r["is_open"] and
                    (not i.restaurant or words(r["name"]) == words(i.restaurant))]
         if not choices:
-            return stop("no_match", "No matching open restaurant. Would you like another option?")
+            cap = limits.max_total // (i.quantity or 1)
+            return stop("no_match", f"No open restaurant matched all filters at ₹{cap} or less "
+                        f"per portion (₹{limits.max_total} total budget). Would you like another option?")
         return {"restaurants": choices}
 
     async def choose(state: State):

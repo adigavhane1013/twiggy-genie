@@ -1,12 +1,12 @@
 # Twiggy Genie
 
-India AI Open · AI Engineer Build · Commerce API
+India AI Open · AI Engineer Build · Commerce API, MCP server and Genie
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. The Genie MCP client is implemented. Natural-language chat and intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. Genie supports natural-language chat through the terminal and web app. Intent evaluations are still pending.
 
 ## Run locally on Windows
 
-Use 64-bit Python 3.12. Extract the ZIP and open PowerShell in the directory containing `dev.py`. No API key, Neon account or separate database installation is needed for local development.
+Use 64-bit Python 3.12. Extract the ZIP and open PowerShell in the directory containing `dev.py`. The commerce API runs locally without a hosted database. Natural-language chat needs a Groq API key.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -322,3 +322,34 @@ response including turn_id for the next reply. Do not append its message twice.
 Replace the displayed cart on cart events and empty it on cart_cleared.
 If the connection fails, check order history and the cart before sending another
 message. Never automatically replay a checkout POST.
+
+## Genie web app
+
+Use Node 24 and npm 11. Keep GROQ_API_KEY in the repository root .env and
+leave the FastAPI server running with `python dev.py`. In another PowerShell
+window at the repository root run
+
+```powershell
+Set-Location web
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173. For a production build run `npm run build`.
+Serve web/dist at the site root with /api and /mcp routed to FastAPI.
+Disable response buffering for streaming routes.
+
+- Guest mode starts with a ₹500 vegetarian profile in Pune with no exclusions.
+  Set preferences before ordering. Changing guest preferences starts a fresh
+  session. Use the Guest user menu to register or sign in. Registered profiles
+  are read-only after signup in this version.
+- Try "Order one Kadai Paneer from Masala Kitchen 17", then "Make it two".
+  Expand the tool calls, check the cart and review the latest preview.
+  Confirm only if the details are correct. Watch the simulated delivery in chat.
+- New chat shares the user's cart. Recent chats are local to the browser tab.
+  Dictation fills an editable draft on supported browsers and requires mic access.
+
+Illustrative photos from Unsplash
+[curry](https://images.unsplash.com/photo-1631452180519-c014fe946bc7),
+[salad](https://images.unsplash.com/photo-1512621776951-a57141f2eefd) and
+[dessert](https://images.unsplash.com/photo-1551024506-0bccd828d307).

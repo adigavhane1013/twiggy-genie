@@ -40,6 +40,8 @@ def start_turn(owner, reply_to):
         if reply_to and row.turn_id != reply_to:
             raise HTTPException(409, "That message is outdated. Request a new preview.")
         memory = dict(row.memory)
+        if not reply_to:
+            memory.pop("suggestions", None)
         pending = memory.pop("pending", None)
         # Consume the decision before network I/O. A failed request cannot replay it.
         row.memory = dict(memory)

@@ -183,3 +183,19 @@ owner and releases its database session between reads. Only changed stages are
 sent. Reconnecting returns the current snapshot, without replaying history.
 This polling approach is sized for the demo. Each active watcher adds database
 reads and a production service would benefit from shared notifications.
+
+## Web client
+
+React and TypeScript render the chat, tool trace, cart and delivery progress.
+Vite proxies /api to FastAPI during development. The browser submits text
+and the prior turn ID over authenticated fetch. It parses SSE across arbitrary
+network chunks. The server handles MCP calls and owns confirmation IDs.
+Only the latest active preview shows approval controls. Each approval sends
+one explicit reply. The client never automatically retries checkout.
+
+The tab keeps a bearer token, profile and up to 20 recent conversations in
+sessionStorage. Switching accounts clears this state. Guest mode uses the
+evaluation token endpoint. Cart and order history reload from the database.
+Tracking streams stop on terminal status or account change. The Groq key
+stays on the server. Browser extensions or injected scripts can read tab
+storage, so avoid third-party scripts on this origin.

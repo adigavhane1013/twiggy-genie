@@ -1,4 +1,5 @@
 """A chat turn consumes at most one server-held decision."""
+import re
 from types import SimpleNamespace
 
 from .constraints import resolve
@@ -99,8 +100,58 @@ async def edit(client, profile, memory, intent):
     return show(memory, preview)
 
 
+# Accept only complete selections. A choice with extra requirements needs
+# full intent parsing, and selecting a dish never means approving checkout.
+ORDINALS = (
+    ("1", "1st", "first", "pehla", "pahla", "pehli", "पहला"),
+    ("2", "2nd", "second", "dusra", "doosra", "dusri", "दूसरा"),
+    ("3", "3rd", "third", "teesra", "tisra", "teesri", "तीसरा"),
+)
+
+
+def selection(answer):
+    match = re.fullmatch(
+        r"(?:(?:please |order |choose |select |the |option |number )*)"
+        r"(\w+)(?: one| option| wala| wali| वाला)?"
+        r"(?: order kar do| order kardo| kar do| please| ऑर्डर कर दो)?", answer)
+    if match:
+        return next((n for n, group in enumerate(ORDINALS) if match[1] in group), None)
+    return None
+
+
+async def select_dish(client, profile, memory, suggestions, index):
+    if not suggestions:
+        return stop("clarify", "Which dish would you like? Please request fresh options.")
+    if index >= len(suggestions["items"]):
+        memory["suggestions"] = suggestions
+        return {**stop("options", "Which of these options do you mean?"),
+                "options": suggestions["items"]}
+    chosen = suggestions["items"][index]
+    intent = Intent.model_validate(suggestions["intent"])
+    cart = await client.call("view_cart")
+    if cart["items"] or cart["version"] != suggestions["version"]:
+        return stop("blocked", "Please review your cart before choosing a dish.")
+    limits = resolve(intent, profile, cart["budget"])
+    menu = await client.call("get_menu", restaurant_id=chosen["restaurant_id"])
+    dish = next((d for d in menu["dishes"] if d["id"] == chosen["id"]), None)
+    if (not menu["is_open"] or not dish or not safe(dish, intent, limits)
+            or any(dish[k] != chosen[k] for k in ("name", "price", "allergens", "spice_level"))):
+        return stop("blocked", "That option changed or is unavailable. Please search again.")
+    updated = await client.call("add_to_cart", dish_id=dish["id"], quantity=intent.quantity or 1,
+                                expected_version=cart["version"], max_total=limits.max_total)
+    memory["constraints"] = intent.model_dump()
+    preview = await client.call("preview_order")
+    if preview["cart"]["version"] != updated["version"]:
+        return stop("blocked", "Your cart changed. Please review it again.")
+    return show(memory, preview)
+
+
 async def respond(client, profile, memory, text, pending):
     answer = reply(text)
+    suggestions = memory.pop("suggestions", None)
+    index = selection(answer)
+    if index is not None:
+        return await select_dish(client, profile, memory, suggestions, index)
     if answer in YES:
         if not pending:
             return stop("clarify", "No active preview. Would you like to review your cart?")
@@ -139,4 +190,7 @@ async def respond(client, profile, memory, text, pending):
     if state["status"] == "preview":
         memory["constraints"] = intent.model_dump()
         return show(memory, state["preview"])
+    if state.get("options"):
+        memory["suggestions"] = dict(items=state["options"], intent=intent.model_dump(),
+                                     version=state["cart"]["version"])
     return {k: state[k] for k in ("status", "message", "options", "cart") if k in state}

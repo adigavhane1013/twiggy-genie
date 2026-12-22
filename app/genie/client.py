@@ -85,7 +85,7 @@ class GenieClient:
         elif name == "place_order":
             self.emit("cart_cleared", {})
         elif name == "search_restaurants":
-            self.emit("text", {"text": f"Found {data['count']} matching restaurants. "})
+            self.emit("text", {"text": "I checked nearby restaurants. "})
         if name in {"add_to_cart", "set_quantity", "replace_item"}:
             lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in data["items"])
             self.emit("text", {"text": f"{lines} from {data['restaurant_name']}. "
