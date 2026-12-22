@@ -173,3 +173,25 @@ def test_closed_restaurant(account):
     result = chat(http, "Repeat my last order")
     assert result["status"] == "blocked" and "closed" in result["message"]
     assert http.get("/api/cart").json()["items"] == []
+
+
+@pytest.mark.parametrize("restriction", ["no dairy", "under ₹200"])
+def test_repeat_obeys_chat_limits(account, monkeypatch, restriction):
+    from types import SimpleNamespace
+
+    from app.genie import conversation
+    from app.genie.intent import Intent
+
+    async def extract(text):
+        fields = dict.fromkeys(Intent.model_fields)
+        fields.update(action="clarify", exclude_allergens=[], less_spicy=False)
+        return SimpleNamespace(intent=Intent(**fields))
+
+    monkeypatch.setattr(conversation, "extract", extract)
+    owner, _, http = account
+    seed(owner, PANEER, PANEER)
+    prior = chat(http, restriction)
+    result = chat(http, "Order my usual", prior)
+    assert result["status"] == "blocked"
+    assert result["trace"][-1]["tool"] == "repeat_to_cart"
+    assert http.get("/api/cart").json()["items"] == []

@@ -12,6 +12,7 @@ export type Line = {
   allergens: string[];
 };
 export type Cart = {
+  blocked_reason?: string | null;
   restaurant_name: string | null;
   total: number;
   items: Line[];

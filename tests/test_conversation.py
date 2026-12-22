@@ -27,6 +27,17 @@ def chat_user(mcp_base, monkeypatch):
         "yes but change it": dict(action="reply"),
     }
 
+    messages.update({
+        "Milk makes me ill": dict(action="other", exclude_allergens=["milk"]),
+        "dairy search": dict(action="search", exclude_allergens=["dairy"]),
+        "budget question": dict(action="clarify", max_total=200),
+        "rice please": dict(action="order", dish="Jeera Rice", restaurant="Masala Kitchen 17"),
+        "grill chicken": dict(action="order", dish="chicken", restaurant="Grill Cafe 59", diet="nonveg"),
+        "veg search": dict(action="search", diet="veg"),
+        "unknown exclusion": dict(action="search", exclude_allergens=["sesame"]),
+        "Order paneer without dairy": messages["paneer"],
+        "order": dict(action="order"),
+    })
     async def extract(text):
         fields = dict.fromkeys(Intent.model_fields) | dict(less_spicy=False, exclude_allergens=[])
         return SimpleNamespace(intent=Intent(**(fields | messages[text])))
@@ -34,10 +45,10 @@ def chat_user(mcp_base, monkeypatch):
     monkeypatch.setattr(conversation, "extract", extract)
     clients = []
 
-    def create(budget=500):
+    def create(budget=500, diet="veg", allergens=("peanut",)):
         http = httpx.Client(base_url=mcp_base, timeout=30, trust_env=False)
         clients.append(http)
-        prefs = dict(city="Pune", diet="veg", allergens=["peanut"], budget=budget)
+        prefs = dict(city="Pune", diet=diet, allergens=list(allergens), budget=budget)
         token = http.post("/api/eval/token", json=prefs).json()["token"]
         http.headers["Authorization"] = "Bearer " + token
         return http
@@ -276,3 +287,133 @@ def test_early_diet_and_budget_feedback(chat_user):
     rice = send(a, "rice")
     assert "₹166" in rice["message"] and "₹500" in rice["message"]
     assert send(a, "cart")["cart"]["total"] == 0
+
+
+@pytest.mark.parametrize("first,follow", [
+    ("dairy search", "paneer"), ("budget question", "rice please"),
+    ("veg search", "grill chicken"), ("no dairy", "paneer"),
+    ("unknown exclusion", "paneer"),
+])
+def test_limits_follow_named_requests(chat_user, first, follow):
+    a = chat_user(diet="nonveg", allergens=[])
+    previous = send(a, first)
+    result = send(a, follow, previous)
+    assert result["status"] in {"blocked", "no_match", "options"}
+    assert not a.get("/api/cart").json()["items"]
+    assert not any(t["tool"] == "add_to_cart" for t in result["trace"])
+
+
+def test_tightening_invalidates_checkout(chat_user):
+    a = chat_user()
+    first = send(a, "paneer")
+    old = a.post("/api/orders/preview").raise_for_status().json()
+    change = send(a, "dairy search", first)
+    assert send(a, "preview", change)["status"] == "blocked"
+    assert a.post("/api/orders/preview").status_code == 409
+    assert a.post("/api/orders/place", json={"confirmation_id": old["confirmation_id"],
+                                             "confirmed": True}).status_code == 409
+    assert a.get("/api/cart").json()["total"] == 228
+    assert not a.get("/api/orders").json()["orders"]
+
+
+def test_reset_and_isolation(chat_user):
+    a, b = chat_user(), chat_user()
+    send(a, "dairy search")
+    assert send(b, "paneer")["status"] == "preview"
+    assert send(a, "paneer")["status"] == "blocked"
+    reset = send(a, "reset chat restrictions")
+    assert send(a, "paneer", reset)["status"] == "preview"
+
+
+def test_missing_exclusion_in_extraction(chat_user):
+    a = chat_user()
+    assert send(a, "Order paneer without dairy")["status"] == "blocked"
+    assert not a.get("/api/cart").json()["items"]
+
+
+def test_chicken_control(chat_user):
+    assert send(chat_user(diet="nonveg", allergens=[]), "grill chicken")["status"] == "preview"
+
+
+def test_shared_cart_enforces_limits_and_requires_empty_reset(chat_user):
+    a = chat_user()
+    send(a, "paneer")
+    send(a, "dairy search")
+    assert send(a, "reset chat restrictions")["status"] == "blocked"
+    assert a.get("/api/cart").json()["blocked_reason"]
+    assert a.patch("/api/cart/items/D0412", json={"quantity": 2}).status_code == 409
+    assert send(a, "remove")["cart"]["items"] == []
+    assert a.post("/api/cart/items", json={"dish_id": "D0412"}).status_code == 409
+    assert a.post("/api/cart/items", json={"dish_id": "D0410"}).status_code == 200
+
+
+def test_tighter_budget_survives_later_higher_request(chat_user):
+    a = chat_user()
+    first = send(a, "budget question")
+    second = send(a, "one", first)
+    assert not a.get("/api/cart").json()["items"]
+    assert a.get("/api/cart").json()["budget"] == 200
+    assert second["status"] != "preview"
+
+
+def test_explicit_limits_on_provider_error(chat_user, monkeypatch):
+    from app.genie.intent import IntentError
+
+    async def unavailable(text):
+        raise IntentError("Model unavailable")
+
+    a = chat_user()
+    with monkeypatch.context() as patch:
+        patch.setattr(conversation, "extract", unavailable)
+        failed = send(a, "I am allergic to dairy. Show me dinner options.")
+    assert failed["error_source"] == "model"
+    assert send(a, "paneer", failed)["status"] == "blocked"
+
+
+def test_inherited_limits_do_not_authorize_vague_order(chat_user):
+    a = chat_user()
+    first = send(a, "veg search")
+    assert send(a, "order", first)["status"] == "clarify"
+    assert not a.get("/api/cart").json()["items"]
+
+
+def test_explicit_phrases_and_merging():
+    from app.genie.restrictions import explicit, tighten
+
+    first = tighten({}, **explicit("Jain food under ₹350, no dairy or peanuts"))
+    final = tighten(first, **explicit("veg food within 30 minutes, soy nahi chahiye"))
+    assert final == dict(diet="jain", max_total=350, exclude_allergens=["dairy", "peanut", "soy"])
+    assert not tighten({}, **explicit("non-veg within 20 minutes"))
+
+
+def test_stream_allergy_after_preview(chat_user):
+    a = chat_user()
+    _, first = streamed(a, "paneer")
+    rows, warning = streamed(a, "I am allergic to dairy.", first)
+    assert warning["status"] == "blocked"
+    assert [t["tool"] for t in warning["trace"]] == ["view_cart"]
+    assert "Kadai Paneer (Special) lists dairy" in warning["message"]
+    assert "Checkout is blocked" in warning["message"]
+    assert any(n == "cart" and d["blocked_reason"] for n, d in rows)
+    _, retry = streamed(a, "preview", warning)
+    assert retry["status"] == "blocked" and "dairy" in retry["message"]
+    _, final = streamed(a, "Yes, place it", retry)
+    assert final["status"] == "clarify" and not final["trace"]
+    assert a.get("/api/cart").json()["total"] == 228
+    assert not a.get("/api/orders").json()["orders"]
+
+
+def test_allergy_only_empty_cart(chat_user):
+    a = chat_user()
+    result = send(a, "I'm allergic to milk and peanuts.")
+    assert result["status"] == "cart"
+    assert "exclude dairy, peanut" in result["message"]
+    assert send(a, "paneer", result)["status"] == "blocked"
+
+
+def test_model_other_with_exclusion(chat_user):
+    a = chat_user()
+    result = send(a, "Milk makes me ill", send(a, "paneer"))
+    assert result["status"] == "blocked"
+    assert "Kadai Paneer" in result["message"] and "dairy" in result["message"]
+    assert not send(a, "yes", result)["trace"]

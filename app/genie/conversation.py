@@ -3,6 +3,7 @@ import re
 from types import SimpleNamespace
 
 from .constraints import resolve
+from .restrictions import EXCLUSION, explicit, tighten
 from .intent import Intent, extract
 from .planner import matches, plan, rank, safe, stop
 
@@ -42,8 +43,33 @@ def merge(previous, intent, profile, cart):
     return Intent.model_validate(data), limits
 
 
+def allergy_warning(cart, exclusions):
+    conflicts = []
+    for item in cart["items"]:
+        overlap = sorted(set(item["allergens"]).intersection(exclusions))
+        if overlap:
+            labels = ", ".join(x.replace("_", " ") for x in overlap)
+            conflicts.append(f"{item['name']} lists {labels}.")
+    if conflicts:
+        return " ".join(conflicts) + " Checkout is blocked. Remove or replace the conflicting item."
+
+
+async def acknowledge(client, exclusions):
+    cart = await client.call("view_cart")
+    labels = ", ".join(x.replace("_", " ") for x in exclusions)
+    message = f"I’ll exclude {labels} from your food options."
+    warning = allergy_warning(cart, exclusions) or cart.get("blocked_reason")
+    if warning:
+        return dict(status="blocked", cart=cart, message=f"{message} {warning}")
+    return dict(status="cart", cart=cart, message=message)
+
+
 async def edit(client, profile, memory, intent):
     cart = await client.call("view_cart")
+    if intent.action == "preview":
+        warning = allergy_warning(cart, intent.exclude_allergens)
+        if warning:
+            return dict(status="blocked", cart=cart, message=warning)
     lines = cart["items"]
     if not lines:
         return stop("clarify", "Which dish would you like to add?")
@@ -203,9 +229,25 @@ async def recall_meal(client, memory, request):
     return result
 
 
-async def respond(client, profile, memory, text, pending):
+async def respond(client, profile, memory, text, pending, persist):
     answer = reply(text)
     suggestions = memory.pop("suggestions", None)
+    if answer == "reset chat restrictions":
+        await persist({})
+        memory.pop("constraints", None)
+        return stop("clarify", "Chat restrictions cleared. Saved preferences still apply. "
+                    "What would you like?")
+
+    # Keep restrictions independent of suggestions, cart edits and preview IDs.
+    prior = memory.get("safety", {})
+    stated = explicit(text)
+    safety = tighten(prior, **stated)
+    if safety != prior:
+        await persist(safety)
+    # A standalone declaration is never a purchase, even if extraction is unavailable.
+    declaration = re.sub(r"^(?:i am|i['’]m|i have an|please) ", "", " ".join(answer.split()))
+    if EXCLUSION.fullmatch(declaration) and "unknown" not in safety["exclude_allergens"]:
+        return await acknowledge(client, safety["exclude_allergens"])
     request = history_request(answer)
     if request:
         return await recall_meal(client, memory, request)
@@ -221,7 +263,7 @@ async def respond(client, profile, memory, text, pending):
         result = await client.confirm_preview(pending)
         if pending["next_action"] == "approve_amount":
             return show(memory, result)
-        memory.clear()
+        memory.pop("constraints", None)
         memory["order_id"] = result["order_id"]
         return dict(status="placed", message="Simulated order placed.", order=result)
     if answer in NO:
@@ -239,6 +281,25 @@ async def respond(client, profile, memory, text, pending):
         client.usage = {key: getattr(extraction, key, None)
                         for key in ("model", "prompt_tokens", "completion_tokens")}
         intent = extraction.intent
+    combined = tighten(safety, diet=intent.diet, max_total=intent.max_total,
+                       exclude_allergens=intent.exclude_allergens)
+    if combined != safety:
+        await persist(combined)
+    if "unknown" in combined.get("exclude_allergens", []) and intent.action not in {
+            "remove", "view_cart", "track"}:
+        return stop("blocked", "I can't verify an exclusion against the catalogue. "
+                    "With an empty cart, type ‘reset chat restrictions’ to start over.")
+    if intent.action in {"other", "clarify", "reply"} and (
+            intent.exclude_allergens or stated["exclude_allergens"]):
+        return await acknowledge(client, combined["exclude_allergens"])
+    # Inherited filters alone must never turn a vague order into an add.
+    if intent.action == "order" and not any((
+            intent.dish, intent.cuisine, intent.restaurant, intent.diet, intent.max_total,
+            intent.exclude_allergens, intent.max_eta_minutes, intent.min_spice is not None,
+            intent.max_spice is not None, stated["diet"], stated["max_total"],
+            stated["exclude_allergens"])):
+        return stop("clarify", "What dish or cuisine would you like?")
+    intent = intent.model_copy(update=combined)
     action = intent.action
     if action == "track":
         if not memory.get("order_id"):

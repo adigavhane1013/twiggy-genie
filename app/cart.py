@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from .auth import Preferences
 from .delivery import destination, trip_to
-from .diet import ALLERGENS, matches_profile, normalize_allergens
-from .models import Cart, CartItem, Dish, Profile, Restaurant
+from .diet import ALLERGENS, DIETS, matches_profile, normalize_allergens
+from .models import Cart, CartItem, Dish, GenieThread, Profile, Restaurant
 
 
 class CartLine(BaseModel):
@@ -47,6 +47,8 @@ class CartService:
         if owner is None:
             raise HTTPException(401, "Unknown account")
         self.profile = Preferences.model_validate(owner)
+        thread = db.get(GenieThread, user_id)
+        self.safety = thread.memory.get("safety", {}) if thread else {}
         self.cart = db.get(Cart, user_id) or Cart(user_id=user_id, version=0)
         rows = db.scalars(select(CartItem).where(CartItem.user_id == user_id))
         self.lines = {line.dish_id: line for line in rows}
@@ -63,6 +65,7 @@ class CartService:
 
     def _summary(self, quantities: dict[str, int], limit: int | None) -> CartView:
         budget = min(limit, self.profile.budget) if limit is not None else self.profile.budget
+        budget = min(budget, self.safety.get("max_total", budget))
         result = CartView(version=self.cart.version, budget=budget)
         if not quantities:
             return result
@@ -75,8 +78,16 @@ class CartService:
         ).all()
         if len(dishes) != len(quantities):
             raise HTTPException(404, "Dish not found")
+        # Keep an incompatible basket readable and removable. _stage and
+        # review_cart reject blocked summaries before committing any purchase.
+        diet = self.safety.get("diet", "nonveg")
+        excluded = set(self.safety.get("exclude_allergens", []))
         for dish in dishes:
             self._check_dish(dish)
+            if excluded - ALLERGENS or excluded.intersection(dish.allergens):
+                result.blocked_reason = "Dish conflicts with your chat exclusions."
+            elif dish.veg_type not in DIETS[diet] or (diet == "jain" and not dish.jain_friendly):
+                result.blocked_reason = "Dish conflicts with your chat diet."
         if len({d.restaurant_id for d in dishes}) != 1:
             raise HTTPException(409, "Choose dishes from one restaurant or clear the cart first")
 

@@ -7,13 +7,14 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import bearer, current_id, profile
 from ..db import engine
-from ..models import GenieThread
+from ..models import CartItem, GenieThread, OrderConfirmation, Profile
 from .client import ToolError, connect
 from .conversation import respond
 from .intent import IntentError
@@ -50,6 +51,21 @@ def start_turn(owner, reply_to):
         return turn, user, memory, pending if reply_to else None
 
 
+def save_safety(owner, turn, limits):
+    """Serialize limit changes with cart mutations, including non-chat checkout."""
+    with Session(engine) as db, db.begin():
+        db.get(Profile, owner, with_for_update=True)
+        row = db.get(GenieThread, owner, with_for_update=True)
+        if row.turn_id != turn:
+            raise ToolError("Conversation changed. Please check your cart.")
+        if not limits and db.scalar(select(CartItem.dish_id).where(CartItem.user_id == owner)):
+            raise ToolError("Empty your cart before resetting chat restrictions.")
+        old = db.get(OrderConfirmation, owner)
+        if old:
+            db.delete(old)
+        row.memory = {**row.memory, "safety": limits}
+
+
 def finish_turn(owner, turn, memory):
     with Session(engine) as db, db.begin():
         row = db.get(GenieThread, owner, with_for_update=True)
@@ -70,8 +86,13 @@ async def run_turn(body, owner, auth, turn, user, memory, pending, emit=None):
     try:
         async with connect(auth.credentials) as client:
             client.emit = emit
+
+            async def persist(limits):
+                await run_in_threadpool(save_safety, owner, turn, limits)
+                memory["safety"] = limits
+
             try:
-                result = await respond(client, user, memory, body.text, pending)
+                result = await respond(client, user, memory, body.text, pending, persist)
             except (ToolError, IntentError) as exc:
                 result = stop("blocked", str(exc))
                 result["error_source"] = "model" if isinstance(exc, IntentError) else "tool"

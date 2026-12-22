@@ -348,7 +348,10 @@ Disable response buffering for streaming routes.
 - Try "Order one Kadai Paneer from Masala Kitchen 17", then "Make it two".
   Expand the tool calls, check the cart and review the latest preview.
   Confirm only if the details are correct. Watch the simulated delivery in chat.
-- New chat shares the user's cart. Recent chats are local to the browser tab.
+- New chat shares the user's cart and active restrictions. Diet, allergen
+  exclusions and the tightest total persist across turns, orders and chats for
+  the same account. Type `reset chat restrictions` with an empty cart to clear
+  these extra limits. Saved profile rules always apply. Recent chats are local to the browser tab.
   Dictation fills an editable draft on supported browsers and requires mic access.
 
 Illustrative photos from Unsplash

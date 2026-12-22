@@ -119,8 +119,8 @@ Elapsed milliseconds cover the outbound model request and validation.
 
 After extraction, LangGraph runs inspect_cart, discover, choose and prepare.
 A terminal status ends the graph early. Each invocation owns its client and
-profile. There is no shared chat state. Search and clarification paths are
-read-only. For an existing cart the planner asks before making further edits.
+profile. Search and clarification can tighten account restrictions without
+changing cart items. For an existing cart the planner asks before making further edits.
 
 The quantity determines a per-portion price ceiling. The search scans open
 restaurants in catalogue ranking order until three menus have a matching dish
@@ -146,6 +146,16 @@ The server uses one PostgreSQL thread per authenticated account, aligned
 with the account's single cart. It stores structured restrictions, the last
 order ID and a pending decision when applicable. The client keeps the turn ID.
 No chat transcript or user bearer is persisted in the thread.
+
+The thread stores safety limits separately from the editable dish request.
+Common explicit phrases are checked before model extraction. Parsed restrictions
+can only tighten the diet, add exclusions or lower the total. Phrase matching
+is a fallback with limited language coverage. The catalogue supplies the labels.
+Each change takes the same account lock as cart writes, invalidates outstanding
+confirmations and commits before subsequent MCP actions. REST and MCP check
+the active limits when computing a cart, including repeat orders and checkout.
+An incompatible cart remains visible for removal. An explicit reset requires
+an empty cart and leaves the profile intact.
 
 A short row lock checks reply_to, consumes the previous pending decision and
 reserves the next turn with a three-minute lease. No database connection is

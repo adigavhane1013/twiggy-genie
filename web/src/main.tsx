@@ -589,9 +589,10 @@ function App() {
             <strong>Total</strong>
             <b>₹{cart.total}</b>
           </div>
+          {cart.blocked_reason && <p role="alert">{cart.blocked_reason}</p>}
           <button
             className="primary w-full"
-            disabled={busy}
+            disabled={busy || !!cart.blocked_reason}
             onClick={() => send("preview")}
           >
             Review cart
@@ -837,7 +838,12 @@ function App() {
                 simulated.
               </p>
               <p>
-                New chats share your cart. Recent messages stay in this tab for
+                Chats share your cart, diet, exclusions and spending limit.
+                With an empty cart, type “reset chat restrictions” to clear
+                chat limits. Your saved preferences still apply.
+              </p>
+              <p>
+                Recent messages stay in this tab for
                 this session. Food photos are illustrative.
               </p>
             </div>
