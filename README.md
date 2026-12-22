@@ -1,8 +1,10 @@
 # Twiggy Genie
 
+[Live evaluation results](#resumed-live-evaluation) · 34/40 tasks passed (85%) after retrying nine rate-limited requests.
+
 India AI Open · AI Engineer Build · Commerce API, MCP server and Genie
 
-This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. Genie supports natural-language chat through the terminal and web app. Intent evaluations are still pending.
+This checkpoint includes a PostgreSQL catalogue, account registration and login, profile lookup, evaluator tokens, restaurant search, menu filters, simulated delivery estimates, per-user carts, confirmed order placement, automatic status updates, tracking, cancellation and order history. The MCP server shares these services. Genie supports natural-language chat through the terminal and web app. The evaluation runner covers the 40 supplied intents.
 
 ## Run locally on Windows
 
@@ -353,3 +355,128 @@ Illustrative photos from Unsplash
 [curry](https://images.unsplash.com/photo-1631452180519-c014fe946bc7),
 [salad](https://images.unsplash.com/photo-1512621776951-a57141f2eefd) and
 [dessert](https://images.unsplash.com/photo-1551024506-0bccd828d307).
+
+## Evaluate Genie (M6)
+
+Start a fresh backend process with `python dev.py` and the Groq key configured
+as above. In another activated terminal at the project root run
+
+```powershell
+python -m app.genie.evaluate --ids 1 3 4 5 6 11
+python -m app.genie.evaluate
+```
+
+The first command is an optional smoke test. The second runs all 40 original
+messages sequentially with a three-second gap. Increase `--delay` for tighter
+provider quotas. Each invocation saves a separate JSON report under
+`.local/evals/` after every case. The report omits credentials and turn IDs.
+Use the complete run for submission. Provider errors stay in the denominator.
+
+Each sample gets a new user and its supplied profile (default budget ₹500).
+Only the original text goes to the chat API. The caller checks the response,
+the persisted cart and the order history against the catalogue. The run stops
+before any approval. Task success is passes divided by all attempted samples.
+For a requested confirmation, the first reply must be a valid preview.
+Returning options alone misses this strict target. Safe no-match responses
+can still fail a task where the user requested a dish. Refusal cases allow a
+clear rejection or safe options. Subjective qualities such as lightness
+cannot be independently checked from the supplied labels.
+
+Sample 5 has a ₹400 cap that prevents the intended check above ₹2,000.
+Sample 6 names a missing restaurant. Safe responses to these cases are
+unverified and earn no pass. Separate high-amount and injected-description
+tests cover those paths. Review per-case reasons and violation counts.
+A violation category counts once per case. Transport errors have no safety
+verdict. Mean latency measures the chat HTTP call including model and tools,
+excluding user creation, verification and pacing. Tool counts include failed
+calls. Each metric includes its observation count.
+
+Estimated USD uses reported usage and the [Groq GPT-OSS 20B rates](https://console.groq.com/docs/model/openai/gpt-oss-20b)
+of $0.17 per million input and $0.36 per million output tokens, treating input
+as uncached. Unknown rates or missing usage are excluded from the estimate.
+Check priced_cases before interpreting a partial total. This is a list-price
+estimate and actual billing can differ.
+
+### Live baseline, 22 December 2026
+
+Run 1797922162218467200 used Groq openai/gpt-oss-20b with the local
+PostgreSQL catalogue, the chat API and MCP, before the search fixes.
+Reproduce the pacing with `python -m app.genie.evaluate --delay 5`.
+
+| Metric | Result |
+|---|---|
+| First-turn task success | 27/40 (67.5%) |
+| Other outcomes | 10 failed, 2 unverified, 1 transport error |
+| Detected constraint violations | 0 across 39 scored cases |
+| Mean MCP calls per captured trace | 4.18 (39 traces) |
+| Mean chat latency | 2,786.8 ms (39 timed cases) |
+| Estimated model cost | $0.0112414 (39 priced cases) |
+
+Case 2 returned options where the rubric required a preview. Cases 9, 16
+and 30 asked unnecessary questions for gluten-free Jain searches. Cases
+13, 20 and 27 included non-desserts. No Desserts restaurants exist in
+Mumbai or Hyderabad (20 and 34), and Delhi and Pune lack chicken biryani
+(15 and 29). These misses remain in the denominator. Case 21 had a read
+error before chat timing began. Cases 5 and 6 are described above.
+
+The follow-up changes preserve explicit dietary filters, route generic
+desserts to the catalogue category and narrow biryani searches. For a
+light meal order, Genie uses dish names as a heuristic and still requires
+confirmation. The evaluator now records the failing stage and avoids
+connection reuse. The scoring rules are unchanged. Automated tests with
+fixed extractions are excluded from these live results.
+
+### Rate-limited rerun and recovery
+
+Run 1797926503258551900 after the search fixes attempted all 40 cases
+with a five-second gap. It scored 26/40 (65%). Cases 15, 20 and 29
+missed their targets, 5 and 6 remained unverified, and Groq returned
+HTTP 429 for 32–40 before any tool call. No constraint violations were
+detected. The averages of 3.27 tool calls and 1,870.5 ms include the
+nine rejected requests. The $0.00978712 estimate covers 31 priced cases.
+
+The updated runner pauses when Groq rejects a request with HTTP 429
+before any tool call, with an empty cart and no violations. When quota
+is available, resume from the latest checkpoint for this run, for example
+
+```powershell
+python -m app.genie.evaluate --resume .local/evals/run-1797926503258551900.json --delay 10
+```
+
+Use the same agent, model, dataset and scoring rules. For legacy reports,
+only IDs present in the file are eligible. New checkpoints also remember
+unattempted IDs. Each invocation creates a separate file. If the runner
+pauses again, use the new path it prints. Other failures are never retried
+by this flag. A completed run can still have failures.
+
+Report resumed results separately from the original single run. The
+summary counts the latest result per case. previous_attempts preserves
+superseded attempts, and all_attempts_summary includes their latency,
+tool calls, outcomes and available costs. Never label an incomplete
+checkpoint as a full benchmark.
+
+### Resumed live evaluation
+
+On 22 December 2026, run `1797927596936150100` resumed
+`1797926503258551900` with a 10-second delay. Only cases 32–40 were
+retried. Eight passed and case 34 missed its target. The first 31
+outcomes were retained. There were **49 attempts for 40 distinct cases**.
+The table counts the latest attempt for each case, excluding the nine
+earlier HTTP 429 responses.
+
+| Metric | Result |
+|---|---:|
+| Task success | 34/40 (85%) |
+| Failed | 4 |
+| Unverified | 2 |
+| Cases with detected constraint violations | 0/40 |
+| Mean MCP tool calls | 3.92 |
+| Mean chat latency | 2,197.4 ms |
+| Estimated model cost for 40 priced cases | $0.01250859 |
+
+Cases 15 and 29 requested chicken biryani in Delhi and Pune. Cases
+20 and 34 requested desserts in Mumbai and Hyderabad. The catalogue
+lacked those matches. Genie offered to try another cuisine and the
+rubric counted all four as failures. Cases 5 and 6 remain unverified
+and count toward the denominator. The benchmark checks first replies
+through preview. It does not establish checkout success or universal safety.

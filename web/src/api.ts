@@ -26,6 +26,7 @@ export type Order = {
   items?: Line[];
 };
 export type Option = {
+  requested_quantity?: number;
   spice_level: number;
   name: string;
   restaurant_name: string;

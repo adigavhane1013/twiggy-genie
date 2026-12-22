@@ -172,7 +172,10 @@ async def respond(client, profile, memory, text, pending):
         fields.update(action=command, exclude_allergens=[], less_spicy=False)
         intent = Intent(**fields)
     else:
-        intent = (await extract(text)).intent
+        extraction = await extract(text)
+        client.usage = {key: getattr(extraction, key, None)
+                        for key in ("model", "prompt_tokens", "completion_tokens")}
+        intent = extraction.intent
     action = intent.action
     if action == "track":
         if not memory.get("order_id"):

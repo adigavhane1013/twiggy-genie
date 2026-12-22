@@ -74,9 +74,10 @@ async def run_turn(body, owner, auth, turn, user, memory, pending, emit=None):
                 result = await respond(client, user, memory, body.text, pending)
             except (ToolError, IntentError) as exc:
                 result = stop("blocked", str(exc))
+                result["error_source"] = "model" if isinstance(exc, IntentError) else "tool"
             except ValueError:
                 result = stop("blocked", "Unable to verify these restrictions.")
-            result.update(turn_id=str(turn), trace=[asdict(t) for t in client.trace])
+            result.update(usage=getattr(client, "usage", None), turn_id=str(turn), trace=[asdict(t) for t in client.trace])
     except Exception:
         memory.pop("pending", None)
         raise HTTPException(502, "Could not verify the result. Check cart and orders before retrying.") from None

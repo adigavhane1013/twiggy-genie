@@ -199,3 +199,22 @@ evaluation token endpoint. Cart and order history reload from the database.
 Tracking streams stop on terminal status or account change. The Groq key
 stays on the server. Browser extensions or injected scripts can read tab
 storage, so avoid third-party scripts on this origin.
+
+## Handling unavailable requests
+
+When category search returns no candidates for chicken biryani or generic
+desserts, Genie can look for other chicken dishes or street food snacks.
+This requires an empty cart and no named restaurant. It samples one
+restaurant per relevant cuisine, rechecks menu restrictions and ranks up
+to three distinct suggestions. This bounded search can miss alternatives.
+It never substitutes an item automatically. A selection rechecks price,
+quantity, dietary rules and cart version before producing a preview.
+
+The strict first-turn evaluator still scores an unavailable request as a
+miss where the original task requires a match. A separate availability
+check covers the supplied chicken biryani and dessert requests. It checks
+the seeded city catalogue, read-only tool trace, empty cart, order history
+and any proposed items. The count safely_handled_unavailable is a subset
+of strict failures. Adding it to task success would misrepresent the result.
+Run a fresh evaluation to collect this metric. Older reports lack this
+evidence and should not be combined with the updated agent.

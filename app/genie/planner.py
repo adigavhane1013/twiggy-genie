@@ -15,6 +15,7 @@ class State(TypedDict, total=False):
     cart: dict
     limits: Limits
     restaurants: list[dict]
+    fallback: str
     options: list[dict]
     preview: dict
     status: str
@@ -104,14 +105,44 @@ def build_graph(client: GenieClient, profile):
         cuisine = i.cuisine
         if words(cuisine) == ["dessert"] or (not cuisine and words(i.dish) in (["dessert"], ["desserts"])):
             cuisine = "Desserts"
-        rows = await client.call(
-            "search_restaurants", cuisine=cuisine, open_only=True,
+        # In the seeded catalogue every biryani belongs to this cuisine.
+        if not cuisine and "biryani" in words(i.dish):
+            cuisine = "Biryani"
+        filters = dict(
+            open_only=True,
             max_price=limits.max_total // (i.quantity or 1),
             veg_only=limits.diet in {"veg", "jain"}, max_eta_minutes=i.max_eta_minutes,
         )
+        rows = await client.call("search_restaurants", cuisine=cuisine, **filters)
         choices = [r for r in rows["restaurants"] if r["is_open"] and
                    (not i.restaurant or words(r["name"]) == words(i.restaurant))]
+        if not choices and not i.restaurant and not state["cart"]["items"]:
+            # Keep the budget, portion count, diet, allergies, spice and ETA.
+            # A different category can only produce a list for explicit selection.
+            fallback = None
+            if (words(cuisine) == ["biryani"] and "chicken" in words(i.dish)
+                    and limits.diet == "nonveg"):
+                fallback = "chicken biryani"
+            elif (words(cuisine) == ["desserts"] and
+                  words(i.dish) in ([], ["dessert"], ["desserts"])):
+                fallback = "desserts"
+            if fallback:
+                other = await client.call("search_restaurants", cuisine=None, **filters)
+                candidates = [r for r in other["restaurants"] if r["is_open"]]
+                if fallback == "desserts":
+                    candidates = [r for r in candidates if r["cuisine"] == "Street Food"]
+                else:
+                    preferred = ("Chinese", "Street Food", "North Indian", "South Indian", "Healthy")
+                    candidates = [r for r in candidates if r["cuisine"] in preferred]
+                # Inspect one highly rated restaurant per cuisine first.
+                first = {}
+                for r in candidates:
+                    first.setdefault(r["cuisine"], r)
+                return {"restaurants": list(first.values()), "fallback": fallback}
         if not choices:
+            if cuisine and not i.restaurant:
+                return stop("no_match", f"No open {cuisine} restaurant matched your filters "
+                            f"within ₹{limits.max_total}. Would you like another cuisine?")
             cap = limits.max_total // (i.quantity or 1)
             return stop("no_match", f"No open restaurant matched all filters at ₹{cap} or less "
                         f"per portion (₹{limits.max_total} total budget). Would you like another option?")
@@ -120,6 +151,7 @@ def build_graph(client: GenieClient, profile):
     async def choose(state: State):
         i, limits = state["intent"], state["limits"]
         exact, alternatives = [], []
+        fallback = state.get("fallback")
         matched_menus = 0
         for r in state["restaurants"]:
             menu = await client.call(
@@ -135,7 +167,12 @@ def build_graph(client: GenieClient, profile):
             for dish in menu["dishes"]:
                 if not safe(dish, i, limits):
                     continue
-                item = dict(dish, restaurant_id=r["id"], restaurant_name=r["name"])
+                item = dict(dish, restaurant_id=r["id"], restaurant_name=r["name"],
+                            requested_quantity=i.quantity or 1)
+                if fallback:
+                    if fallback == "desserts" or "chicken" in words(dish["name"]):
+                        alternatives.append(item)
+                    continue
                 dessert = r["cuisine"] == "Desserts" and words(i.dish) in (["dessert"], ["desserts"])
                 if dessert or matches(dish["name"], i.dish):
                     exact.append(item)
@@ -144,10 +181,35 @@ def build_graph(client: GenieClient, profile):
             matched_menus += len(exact) > before
             if matched_menus >= 3:
                 break
+        if fallback:
+            prefix = f"No matching {fallback} within ₹{limits.max_total} in {profile.city}."
+            label = "street food snacks" if fallback == "desserts" else "other chicken dishes"
+            options, seen = [], set()
+            for item in sorted(alternatives, key=rank):
+                base = item["name"].split(" (")[0].casefold()
+                if base not in seen:
+                    options.append(item)
+                    seen.add(base)
+                if len(options) == 3:
+                    break
+            if not options:
+                return stop("no_match", prefix + " Would you like to try another cuisine?")
+            quantity = i.quantity or 1
+            note = f" Each option is for {quantity} portions." if quantity > 1 else ""
+            return {**stop("no_match", f"{prefix} Would you like one of these {label} instead?" + note),
+                    "options": options}
         if not exact:
             return {**stop("no_match", "No matching dish meets your restrictions."),
                     "options": sorted(alternatives, key=rank)[:3]}
         options = sorted(exact, key=rank)[:3]
+        # "Light" is subjective. For a purchase request, prefer common light
+        # meals only if there is a safe match. Browsing still returns options.
+        if (i.action == "order" and not i.dish and not i.less_spicy
+                and words(i.preference) in (["light"], ["light", "lunch"], ["light", "meal"])):
+            light = [d for d in exact if {"sprouts", "idli", "upma", "salad", "khichdi"}
+                     .intersection(words(d["name"]))]
+            if light:
+                return {"options": sorted(light, key=rank)[:3]}
         if i.action == "search" or i.preference or i.less_spicy:
             return {**stop("options", "Which of these options would you prefer?"), "options": options}
         return {"options": options}

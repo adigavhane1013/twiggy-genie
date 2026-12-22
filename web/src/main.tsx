@@ -212,7 +212,9 @@ function Bubble({
               onClick={() => send(`Option ${i + 1}`)}
             >
               <b>
-                {i + 1}. {d.name} · ₹{d.price}
+                {i + 1}. {d.name} · {d.requested_quantity && d.requested_quantity > 1
+                  ? `${d.requested_quantity} × ₹${d.price} = ₹${d.requested_quantity * d.price}`
+                  : `₹${d.price}`}
               </b>
               <br />
               {d.restaurant_name} · {d.eta_minutes} min · ★ {d.rating} · Spice {d.spice_level}/5

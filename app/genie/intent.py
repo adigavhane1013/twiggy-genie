@@ -18,7 +18,9 @@ exclude_allergens. Use null for missing optional numbers and strings. Preserve d
 Use preview for requests to review checkout. Use replace for swaps or requests
 to make a cart item less spicy. For a relative swap without a named replacement,
 leave dish null. Use view_cart for totals and track for order status.
-Use order for a purchase request, search for browsing, clarify for vague requests.
+Use order for a purchase request including "get me", search for browsing, clarify for vague requests.
+Diet or allergen filters alone are enough to search. For generic food or meal requests,
+leave dish null. Dessert is cuisine Desserts. Preserve specific dessert names in dish.
 For edits put the existing dish in target and the new dish in dish. For an implicit
 reference leave target null. 'Make it two' means set_quantity with quantity 2.
 Set less_spicy=true only for an explicit reduction in spice. Otherwise set
@@ -79,6 +81,38 @@ def parse_intent(content: str) -> Intent:
     if isinstance(raw, dict) and "less_spicy" in raw and raw["less_spicy"] is None:
         raw["less_spicy"] = False
     return Intent.model_validate(raw)
+
+
+def normalize_request(text: str, intent: Intent) -> Intent:
+    """Resolve explicit categories and filters without turning ambiguity into a write."""
+    if intent.action not in {"search", "order", "clarify"}:
+        return intent
+    query = " ".join(text.casefold().split())
+    changes = {}
+    if re.search(r"\bgluten[ -]free\b|\b(?:without|no) gluten\b", query):
+        changes["exclude_allergens"] = sorted(set(intent.exclude_allergens) | {"gluten"})
+    if re.search(r"\bjain\b", query):
+        changes["diet"] = "jain"
+    # A standalone list of restrictions is a browse request. Don't apply
+    # this fallback to edits, negations or text with other instructions.
+    filters = re.fullmatch(
+        r"(?:(?:show me|find|some|please|jain|food|meals?|options?|dishes|"
+        r"gluten[ -]free|without gluten|no gluten|and|[, .!?])+)", query)
+    if filters and changes and intent.action == "clarify":
+        changes["action"] = "search"
+    generic = {"food", "jain", "jain food", "meal", "lunch", "dinner", "jain lunch",
+               "gluten free", "gluten-free", "gluten free food", "gluten-free food"}
+    if (intent.dish or "").casefold() in generic:
+        changes["dish"] = None
+    if (intent.cuisine or "").casefold() in generic:
+        changes["cuisine"] = None
+    if re.search(r"\bdesserts?\b", query) and not re.search(
+            r"\b(no|without|except|avoid|not|skip|exclude)\b", query):
+        if not intent.cuisine or intent.cuisine.casefold() in {"dessert", "desserts", "sweet", "sweets"}:
+            changes["cuisine"] = "Desserts"
+            if (intent.dish or "").casefold() in {"dessert", "desserts", "sweet", "sweets"}:
+                changes["dish"] = None
+    return Intent.model_validate(intent.model_dump() | changes)
 
 
 @dataclass(frozen=True)
@@ -142,6 +176,9 @@ async def extract(text: str, *, transport=None, diagnose=False) -> Extraction:
     if response.status_code != 200:
         hint = {401: "Check GROQ_API_KEY.", 429: "Rate limited. Try again later.",
                 400: "Request rejected."}.get(response.status_code, "Check provider status.")
+        seconds = response.headers.get("retry-after", "")
+        if response.status_code == 429 and seconds.isdecimal() and len(seconds) <= 10:
+            hint = f"Rate limited. Retry after {seconds} seconds."
         if diagnose and response.status_code == 400:
             hint = bad_request_detail(response, key)
         raise IntentError(f"Groq HTTP {response.status_code}. {hint}")
@@ -150,7 +187,7 @@ async def extract(text: str, *, transport=None, diagnose=False) -> Extraction:
         choice = data["choices"][0]
         if choice["finish_reason"] != "stop":
             raise IntentError("Incomplete model response. Please rephrase.")
-        intent = parse_intent(choice["message"]["content"])
+        intent = normalize_request(text, parse_intent(choice["message"]["content"]))
         usage = data.get("usage") or {}
         return Extraction(intent, model, usage.get("prompt_tokens"), usage.get("completion_tokens"),
                           round((perf_counter() - start) * 1000))
