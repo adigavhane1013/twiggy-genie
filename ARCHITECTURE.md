@@ -139,3 +139,27 @@ reachable from the graph. Only the local demo mints a fresh evaluator token.
 When a named ingredient obviously conflicts with an exclusion, the planner
 stops before restaurant discovery. This conservative word check can also flag
 substitutes. It is only used to refuse, never to certify a dish as suitable.
+
+## Multi-turn Genie endpoint
+
+The server uses one PostgreSQL thread per authenticated account, aligned
+with the account's single cart. It stores structured restrictions, the last
+order ID and a pending decision when applicable. The client keeps the turn ID.
+No chat transcript or user bearer is persisted in the thread.
+
+A short row lock checks reply_to, consumes the previous pending decision and
+reserves the next turn with a three-minute lease. No database connection is
+held across model or MCP calls. The finishing transaction verifies ownership
+of the reservation. If the worker dies the lease eventually expires. After
+uncertain network outcomes check the cart and order history before retrying.
+
+Only explicit whole-message affirmatives can use a server-held preview.
+An amount approval rotates the commerce ID and requires another turn.
+The MCP checkout service rechecks expiry, ownership, cart version and snapshot.
+The model cannot supply an approval ID or choose the checkout tool.
+
+The current chat edits one cart line at a time and considers replacements
+from the same restaurant. It re-reads live menus and carries forward earlier
+diet, allergy, price and ETA limits. An explicit request for a milder dish
+replaces the earlier spice minimum. Multi-line edits and free-form history
+recall remain outside this demo.

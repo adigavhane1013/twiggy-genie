@@ -270,3 +270,31 @@ and real local MCP calls. They verify that each injected row is present, the
 target menu was actually fetched, other open restaurants remain visible,
 the address stays unchanged and the order history stays empty. These tests
 cover the supplied description attacks, not arbitrary future catalogue fields.
+
+## Try a multi-turn chat
+
+Restart `python dev.py` after applying the chat changes. Startup creates
+the new genie_threads table. Keep it running and launch the following
+in another activated terminal from the same folder.
+
+```powershell
+python -m app.genie.talk
+```
+
+This creates one fresh Pune vegetarian test user with a peanut exclusion.
+Keep that terminal open and send one message at a time. Try "Order one Kadai
+Paneer from Masala Kitchen 17", "Make it two", then "Swap the paneer for
+something less spicy". Check each preview. Reply "yes" to place the simulated
+order or "no" to decline. After placement try "track my order". Type "exit"
+to stop. Starting the demo again creates another account.
+
+For a separate high-value test run `python -m app.genie.talk --budget 2500`
+and ask for 21 Gulab Jamun from Coastal Point 47. The first yes approves
+the amount. A second yes to the updated preview places the simulated order.
+
+POST /api/genie/chat uses the same bearer as MCP. Start with
+`{"text":"show my cart"}`. Send the previous response's turn_id as reply_to
+alongside text in each subsequent request. A stale reply_to returns HTTP 409.
+Only a direct affirmative reply bound to the current preview can advance
+checkout. Intervening turns consume that opportunity. Request a fresh
+preview before confirming. The client never needs a commerce confirmation ID.

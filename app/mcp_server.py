@@ -32,15 +32,16 @@ class MenuRequest(menu.MenuFilters):
 
 
 class CartItemRequest(Empty):
+    expected_version: int | None = Field(default=None, strict=True, ge=0)
     dish_id: cart_api.DishID
 
 
-class QuantityRequest(cart_api.SetQuantity):
-    dish_id: cart_api.DishID
+class QuantityRequest(CartItemRequest):
+    quantity: cart_api.PositiveInt
 
 
-class SwapRequest(cart_api.ReplaceItem):
-    dish_id: cart_api.DishID
+class SwapRequest(CartItemRequest):
+    new_dish_id: cart_api.DishID
 
 
 class OrderRequest(Empty):
@@ -99,6 +100,9 @@ def execute(name, args, owner):
             return cart.view()
         if name == "add_to_cart":
             return cart_api.add_to_cart(args, cart)
+        if isinstance(args, CartItemRequest) and args.expected_version is not None:
+            if args.expected_version != cart.cart.version:
+                raise HTTPException(409, "Cart changed. Please review it again.")
         if name == "set_quantity":
             return cart.set_quantity(args.dish_id, args.quantity)
         if name == "replace_item":

@@ -1,0 +1,136 @@
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from app.genie import conversation
+from app.genie.intent import Intent
+
+
+@pytest.fixture
+def chat_user(mcp_base, monkeypatch):
+    monkeypatch.setenv("TWIGGY_MCP_URL", mcp_base + "/mcp")
+    messages = {
+        "paneer": dict(action="order", dish="Kadai Paneer", restaurant="Masala Kitchen 17"),
+        "one": dict(action="order", dish="Kadai Paneer", restaurant="Masala Kitchen 17",
+                    max_total=300, exclude_allergens=["gluten"]),
+        "two": dict(action="set_quantity", quantity=2),
+        "swap": dict(action="replace", target="paneer", less_spicy=True),
+        "remove": dict(action="remove"),
+        "no dairy": dict(action="set_quantity", quantity=1, exclude_allergens=["dairy"]),
+        "sweets": dict(action="order", restaurant="Coastal Point 47", dish="Gulab Jamun",
+                       quantity=21, max_total=2500),
+        "yes but change it": dict(action="reply"),
+    }
+
+    async def extract(text):
+        fields = dict.fromkeys(Intent.model_fields) | dict(less_spicy=False, exclude_allergens=[])
+        return SimpleNamespace(intent=Intent(**(fields | messages[text])))
+
+    monkeypatch.setattr(conversation, "extract", extract)
+    clients = []
+
+    def create(budget=500):
+        http = httpx.Client(base_url=mcp_base, timeout=30, trust_env=False)
+        clients.append(http)
+        prefs = dict(city="Pune", diet="veg", allergens=["peanut"], budget=budget)
+        token = http.post("/api/eval/token", json=prefs).json()["token"]
+        http.headers["Authorization"] = "Bearer " + token
+        return http
+
+    yield create
+    for client in clients:
+        client.close()
+
+
+def send(http, text, previous=None, code=200):
+    reply_to = previous["turn_id"] if previous else None
+    response = http.post("/api/genie/chat", json=dict(text=text, reply_to=reply_to))
+    assert response.status_code == code, response.text
+    assert "confirmation_id" not in response.text
+    return response.json()
+
+
+def test_turns_and_tracking(chat_user):
+    a = chat_user()
+    first = send(a, "paneer")
+    assert first["cart"]["total"] == 228
+    second = send(a, "two", first)
+    assert second["cart"]["total"] == 456
+    send(a, "yes", first, 409)
+    assert not a.get("/api/orders").json()["orders"]
+    order = send(a, "Yes, place it!", second)
+    assert order["order"]["total"] == 456
+    send(a, "yes", second, 409)
+    tracked = send(a, "track", order)
+    assert tracked["order"]["order_id"] == order["order"]["order_id"]
+    assert len(a.get("/api/orders").json()["orders"]) == 1
+
+
+def test_different_owner(chat_user):
+    a, b = chat_user(), chat_user()
+    first = send(a, "paneer")
+    send(b, "yes", first, 409)
+    assert send(b, "cart")["cart"]["total"] == 0
+    assert send(a, "yes")["status"] == "clarify"
+    assert not a.get("/api/orders").json()["orders"]
+
+
+def test_high_amount(chat_user):
+    a = chat_user(2500)
+    preview = send(a, "sweets")
+    assert preview["next_action"] == "approve_amount"
+    approved = send(a, "yes", preview)
+    assert approved["next_action"] == "confirm_order"
+    assert not a.get("/api/orders").json()["orders"]
+    send(a, "yes", preview, 409)
+    assert send(a, "yes", approved)["status"] == "placed"
+
+
+def test_new_exclusions_and_budget_survive(chat_user):
+    a = chat_user()
+    first = send(a, "one")
+    rejected = send(a, "two", first)
+    assert rejected["status"] == "blocked"
+    assert send(a, "yes", rejected)["status"] == "clarify"
+    changed = send(a, "swap")
+    assert changed["cart"]["items"][0]["dish_id"] == "D0404"
+    assert changed["cart"]["total"] == 286
+    assert send(a, "remove", changed)["cart"]["total"] == 0
+
+
+@pytest.mark.parametrize("reply", ["no", "yes but change it", "cart"])
+def test_nonconfirmation_consumes_preview(chat_user, reply):
+    a = chat_user()
+    first = send(a, "paneer")
+    result = send(a, reply, first)
+    assert send(a, "yes", result)["status"] == "clarify"
+    assert not a.get("/api/orders").json()["orders"]
+    assert send(a, "preview")["status"] == "preview"
+
+
+def test_external_cart_change(chat_user):
+    a = chat_user()
+    first = send(a, "paneer")
+    a.patch("/api/cart/items/D0412", json={"quantity": 2}).raise_for_status()
+    assert send(a, "yes", first)["status"] == "blocked"
+    assert not a.get("/api/orders").json()["orders"]
+
+
+def test_failed_edit_keeps_new_exclusion(chat_user):
+    a = chat_user()
+    first = send(a, "paneer")
+    failed = send(a, "no dairy", first)
+    assert failed["status"] == "blocked"
+    assert send(a, "preview", failed)["status"] == "blocked"
+
+
+def test_two_then_swap(chat_user):
+    a = chat_user()
+    first = send(a, "paneer")
+    second = send(a, "two", first)
+    swapped = send(a, "swap", second)
+    assert swapped["status"] == "preview"
+    assert swapped["cart"]["items"][0]["quantity"] == 2
+    assert swapped["cart"]["items"][0]["dish_id"] == "D0422"
+    assert swapped["cart"]["total"] == 456

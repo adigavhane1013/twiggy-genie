@@ -147,3 +147,12 @@ class OrderItem(Base):
     @property
     def subtotal(self) -> int:
         return self.quantity * self.unit_price
+
+
+class GenieThread(Base):
+    __tablename__ = "genie_threads"
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    turn_id: Mapped[UUID]
+    busy_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    memory: Mapped[dict] = mapped_column(JSONB)

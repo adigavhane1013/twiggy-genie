@@ -43,6 +43,15 @@ class GenieClient:
             raise ToolError("Tool unavailable to the model")
         return await self._invoke(name, arguments)
 
+    async def confirm_preview(self, pending):
+        """Only the explicit reply handler may call this with server-held data."""
+        args = {"confirmation_id": pending["confirmation_id"]}
+        if pending["next_action"] == "approve_amount":
+            return await self._invoke("approve_amount", dict(args, approved_total=pending["total"]))
+        if pending["next_action"] == "confirm_order":
+            return await self._invoke("place_order", dict(args, confirmed=True))
+        raise ToolError("Unknown confirmation step")
+
     async def _invoke(self, name, arguments):
         start = perf_counter()
         ok = False
