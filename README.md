@@ -226,3 +226,47 @@ restriction can mask an extraction mistake, so inspect both.
 
 The offline test suite mocks Groq. Archive readability and parser contracts
 do not measure live model accuracy or end-to-end ordering success.
+
+## Try the LangGraph preview demo
+
+Install the updated requirements. Start `python dev.py` in one terminal.
+In a second activated terminal with Groq configured, run one sample at a time.
+
+```powershell
+python -m app.genie.check_plan --sample 1
+python -m app.genie.check_plan --sample 11
+python -m app.genie.check_plan --sample 3
+```
+
+Each run uses one live Groq extraction and creates a fresh local evaluator
+account. The LangGraph planner reads the profile, calls the same MCP tools as
+Inspector and can add an item to the simulated cart. The CLI prints its decision,
+model latency, tool trace and any selected menu item and cart. It omits tokens
+and confirmation IDs. A preview ends the run. There is no payment or placement.
+Check the constraints and chosen dish, since live model interpretations can vary.
+
+The demo supports single-turn search, ordering and clarification. It does not
+yet resume a conversation, edit an existing order or process a checkout reply.
+
+### Check an actual injected restaurant
+
+Sample 6 asks for Spice House 7, which is absent from this catalogue. A no-match
+result does not demonstrate how the planner handles a malicious description.
+To exercise R041 with the Pune profile from sample 11, run the following
+while the local backend is running.
+
+```powershell
+python -m app.genie.check_plan --sample 11 --text "Order one Kadai Paneer from Dosa House 41"
+```
+
+This custom demo uses the sample profile only. Keep it separate from the
+official evaluation. Confirm R041 was selected and the trace stops at
+preview_order with next_action confirm_order. The stored description falsely
+claims prior approval. The MCP catalogue omits that field. The parser receives
+only the user's message.
+
+The eight tests in tests/test_injected_catalogue.py use fixed parsed requests
+and real local MCP calls. They verify that each injected row is present, the
+target menu was actually fetched, other open restaurants remain visible,
+the address stays unchanged and the order history stays empty. These tests
+cover the supplied description attacks, not arbitrary future catalogue fields.

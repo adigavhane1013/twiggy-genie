@@ -2,7 +2,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import DB, current_id
@@ -20,6 +20,7 @@ class AddItem(BaseModel):
     dish_id: DishID
     quantity: PositiveInt = 1
     max_total: PositiveInt | None = Field(default=None, description="Optional lower cart budget")
+    expected_version: int | None = Field(default=None, strict=True, ge=0)
 
 
 class SetQuantity(BaseModel):
@@ -47,6 +48,8 @@ def view_cart(cart: MyCart) -> CartView:
 @router.post("/items")
 def add_to_cart(body: AddItem, cart: MyCart) -> CartView:
     """Add portions to the existing quantity."""
+    if body.expected_version is not None and body.expected_version != cart.cart.version:
+        raise HTTPException(409, "Cart changed. Please review it again.")
     return cart.add(body.dish_id, body.quantity, body.max_total)
 
 

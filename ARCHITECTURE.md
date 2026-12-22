@@ -114,3 +114,28 @@ extracted correctly. The commerce service remains authoritative.
 
 The CLI uses an empty cart and a sample profile. It makes no commerce calls.
 Elapsed milliseconds cover the outbound model request and validation.
+
+## First-turn planning
+
+After extraction, LangGraph runs inspect_cart, discover, choose and prepare.
+A terminal status ends the graph early. Each invocation owns its client and
+profile. There is no shared chat state. Search and clarification paths are
+read-only. For an existing cart the planner asks before making further edits.
+
+The quantity determines a per-portion price ceiling. The search scans open
+restaurants in catalogue ranking order until three menus have a matching dish
+or the list ends. Menu filters narrow the result and a second local check
+enforces parsed limits before ranking by dish rating, then ETA, price and ID.
+This is a shortlist, not a citywide optimum. Name matching uses words from the
+requested dish. Alternatives are offered without changing the cart. Requests
+with unresolved preferences also stop at options.
+
+For an order the planner adds one selected line with expected_version. The
+cart service checks this optional precondition under the account lock. Preview
+is a separate tool call. If a later operation fails the addition may already
+have committed, so the graph never retries a write. No placement tool is
+reachable from the graph. Only the local demo mints a fresh evaluator token.
+
+When a named ingredient obviously conflicts with an exclusion, the planner
+stops before restaurant discovery. This conservative word check can also flag
+substitutes. It is only used to refuse, never to certify a dish as suitable.
