@@ -15,3 +15,5 @@ __pycache__/
 .vscode/
 node_modules/
 dist/
+
+web/.vite/
