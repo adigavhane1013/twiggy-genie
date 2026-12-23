@@ -49,6 +49,7 @@ export type Result = {
   cart?: Cart;
   options?: Option[];
   order?: Order;
+  order_choices?: Order[];
   trace: Tool[];
   expires_at?: string;
 };

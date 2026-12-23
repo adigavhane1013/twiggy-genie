@@ -53,6 +53,7 @@ def start_turn(owner, reply_to):
         if not reply_to:
             memory.pop("suggestions", None)
             memory.pop("edit_choice", None)
+            memory.pop("cancel_choice", None)
         pending = memory.pop("pending", None)
         # Consume the decision before network I/O. A failed request cannot replay it.
         row.memory = dict(memory)

@@ -3,6 +3,7 @@ import re
 from types import SimpleNamespace
 
 from .constraints import resolve
+from . import cancellation
 from .restrictions import EXCLUSION, explicit, tighten
 from .intent import Intent, extract
 from .planner import matches, plan, rank, safe, stop, words
@@ -282,6 +283,7 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
     answer = reply(text)
     suggestions = memory.pop("suggestions", None)
     choice = memory.pop("edit_choice", None)
+    cancel_choice = memory.pop("cancel_choice", None)
     if button is not None:
         fields = dict.fromkeys(Intent.model_fields)
         fields.update(action="set_quantity" if button.quantity else "remove",
@@ -305,6 +307,20 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
     declaration = re.sub(r"^(?:i am|i['’]m|i have an|please) ", "", " ".join(answer.split()))
     if EXCLUSION.fullmatch(declaration) and "unknown" not in safety["exclude_allergens"]:
         return await acknowledge(client, safety["exclude_allergens"])
+    # Keep cancellation confirmations distinct from checkout confirmations.
+    is_cancel = pending and pending.get("next_action") == "confirm_cancel"
+    if answer in cancellation.CANCEL_YES or (is_cancel and answer in YES):
+        if is_cancel and answer in cancellation.CANCEL_YES | cancellation.PLAIN_YES:
+            return await cancellation.confirm(client, pending)
+        return stop("clarify", "No matching cancellation confirmation. "
+                    "Request cancellation again.")
+    if answer in cancellation.CANCEL_NO or (is_cancel and answer in NO):
+        return stop("declined", "No cancellation made. Your order is unchanged.")
+    cancel_request = cancellation.request(answer)
+    if cancel_request:
+        latest, oid, restaurant = cancel_request.groups()
+        return await cancellation.begin(client, memory, latest=bool(latest),
+                                        oid=oid, restaurant=restaurant)
     request = history_request(answer)
     if request:
         return await recall_meal(client, memory, request)
@@ -312,6 +328,11 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
         return stop("clarify", "I can't safely apply those changes to a past order. "
                     "What dish and restrictions should I search for instead?")
     index = selection(answer)
+    if cancel_choice and safety == prior:
+        if answer.isdecimal() and len(answer) <= 3:
+            index = int(answer) - 1
+        if index is not None:
+            return await cancellation.choose(client, memory, cancel_choice, index)
     if choice and safety == prior and answer not in YES | NO:
         items = choice["items"]
         if answer.isdecimal() and len(answer) <= 3:
@@ -356,6 +377,15 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
                        exclude_allergens=intent.exclude_allergens)
     if combined != safety:
         await persist(combined)
+    if intent.action == "cancel":
+        # A model classification may start a review. It cannot execute cancellation
+        # or supply an ID. Specific IDs are accepted only from explicit user text.
+        ids = re.findall(rf"\b{cancellation.ID}\b", answer)
+        if len(ids) > 1 or intent.dish or intent.target:
+            return stop("clarify", "Which order ID or restaurant do you want to cancel?")
+        return await cancellation.begin(
+            client, memory, oid=ids[0] if ids else None, restaurant=intent.restaurant,
+            latest=bool(re.search(r"\b(latest|last|most recent)\b", answer)))
     if "unknown" in combined.get("exclude_allergens", []) and intent.action not in {
             "remove", "view_cart", "track"}:
         return stop("blocked", "I can't verify an exclusion against the catalogue. "

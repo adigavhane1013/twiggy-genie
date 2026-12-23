@@ -202,7 +202,7 @@ function Bubble({
               ))}
             </details>
           )}
-          <p role={entry.failed ? "alert" : undefined}>
+          <p className={result?.order_choices ? "whitespace-pre-line" : undefined} role={entry.failed ? "alert" : undefined}>
             {entry.text || "Looking into it…"}
           </p>
           {result?.options?.map((d, i) => (
@@ -262,7 +262,29 @@ function Bubble({
               )}
             </div>
           )}
+          {result?.order_choices && active && (
+            <div className="flex gap-2 flex-wrap">
+              {result.order_choices.map((choice, i) => (
+                <button key={choice.order_id} className="chip"
+                  onClick={() => send(String(i + 1))}>
+                  Order {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
           {result?.order && <Delivery order={order || result.order} />}
+          {result?.status === "cancel_preview" && active && (
+            <div className="flex gap-2 flex-wrap">
+              {(order || result.order)?.can_cancel ? (
+                <button className="primary" onClick={() => send("Yes, cancel it")}>
+                  Confirm cancellation
+                </button>
+              ) : <small>This order is no longer eligible for cancellation.</small>}
+              <button className="chip" onClick={() => send("No, keep it")}>
+                Keep order
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

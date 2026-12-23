@@ -62,11 +62,19 @@ def summary(order: Order, status: str) -> Tracking:
 def order_history(db: DB, user_id: Owner, limit: int = Query(20, ge=1, le=100),
                   offset: int = Query(0, ge=0)) -> History:
     """List the signed-in user's orders, newest first."""
-    rows = db.scalars(
-        select(Order).where(Order.user_id == user_id)
-        .order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit + 1)
-    ).all()
+    return history(db, user_id, limit, offset)
+
+
+def history(db: Session, user_id: UUID, limit=20, offset=0, active_only=False) -> History:
     now = lifecycle.now_utc()
+    query = select(Order).where(Order.user_id == user_id)
+    if active_only:
+        query = query.where(
+            Order.status.not_in(("DELIVERED", "CANCELLED")),
+            Order.created_at > now - timedelta(seconds=lifecycle.STAGES[-1][0]),
+        )
+    rows = db.scalars(query.order_by(Order.created_at.desc(), Order.id.desc())
+                      .offset(offset).limit(limit + 1)).all()
     return History(
         orders=[summary(row, lifecycle.status_at(row, now)) for row in rows[:limit]],
         has_more=len(rows) > limit,

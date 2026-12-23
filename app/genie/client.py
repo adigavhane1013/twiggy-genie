@@ -12,7 +12,7 @@ from mcp.client.streamable_http import streamable_http_client
 MODEL_TOOLS = frozenset({
     "search_restaurants", "get_menu", "view_cart", "add_to_cart", "set_quantity",
     "replace_item", "remove_item", "preview_order", "track_order",
-    "get_order_memory", "repeat_to_cart",
+    "get_order_memory", "repeat_to_cart", "list_orders",
 })
 DECISION_TOOLS = frozenset({"approve_amount", "place_order", "cancel_order"})
 
@@ -53,6 +53,11 @@ class GenieClient:
         if pending["next_action"] == "confirm_order":
             return await self._invoke("place_order", dict(args, confirmed=True))
         raise ToolError("Unknown confirmation step")
+
+    async def confirm_cancellation(self, pending):
+        if pending.get("next_action") != "confirm_cancel":
+            raise ToolError("No cancellation pending")
+        return await self._invoke("cancel_order", {"order_id": pending["order_id"]})
 
     async def _invoke(self, name, arguments):
         if self.emit:

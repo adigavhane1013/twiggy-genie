@@ -184,6 +184,19 @@ desired quantity (zero removes the line). Genie validates the text and line
 against the current user's cart and sends expected_version to the MCP tool.
 A stale choice requires a fresh review. One turn changes at most one target.
 
+### Cancellation through Genie
+
+The read-only list_orders MCP tool reads authenticated order history, optionally
+filtering out terminal orders using the simulator clock. Genie lists eligible
+targets for the user to identify, or looks up a specific order by its full UUID.
+The cancellation review stores the owned order ID in the one-turn decision
+slot, with a distinct confirm_cancel action. Checkout-specific replies cannot
+approve cancellation, and cancellation-specific replies cannot approve checkout.
+The confirmation handler calls track_order, then the decision-only cancel_order
+tool, whose transaction locks the order and checks the current stage again.
+Cancellation neither consumes nor restores cart items. JSON and SSE return the
+updated order so the browser can reflect the terminal state.
+
 ## Live responses
 
 The JSON and SSE chat endpoints reserve and execute the same turn. Each SSE

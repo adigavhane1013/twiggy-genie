@@ -48,6 +48,11 @@ class OrderRequest(Empty):
     order_id: UUID
 
 
+class HistoryRequest(Empty):
+    active_only: bool = False
+    limit: int = Field(default=20, ge=1, le=100, strict=True)
+
+
 # The same models validate arguments and publish schemas to clients.
 TOOLS = {
     "search_restaurants": (restaurants.SearchFilters, restaurants.SearchResults,
@@ -71,6 +76,8 @@ TOOLS = {
     "repeat_to_cart": (order_memory.Repeat, CartView,
                        "On request only, copy your delivered meal into an empty cart at current "
                        "prices. Always preview again and ask for confirmation."),
+    "list_orders": (HistoryRequest, tracking.History,
+                    "Read your recent orders, newest first; optionally only active orders."),
     "track_order": (OrderRequest, tracking.Tracking, "Track one of your orders."),
     "cancel_order": (OrderRequest, tracking.Tracking,
                      "Cancel your order before preparation if requested."),
@@ -97,6 +104,8 @@ def execute(name, args, owner):
             return restaurants.search_restaurants(db, user, args, target)
         if name == "get_order_memory":
             return order_memory.recall(db, owner, args)
+        if name == "list_orders":
+            return tracking.history(db, owner, limit=args.limit, active_only=args.active_only)
         if name == "track_order":
             return tracking.track_order(args.order_id, db, owner)
         if name == "cancel_order":

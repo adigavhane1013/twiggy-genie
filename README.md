@@ -183,6 +183,7 @@ Try these calls for the Pune evaluator profile. All orders are simulated.
 | approve_amount | Only if next_action is approve_amount, after asking the user, send confirmation_id and approved_total in rupees |
 | place_order | After a separate yes to the latest preview, send `{"confirmation_id":"<latest ID>","confirmed":true}` |
 | track_order | `{"order_id":"<receipt ID>"}` |
+| list_orders | Optional active_only and limit (1–100). Read the account’s recent orders. |
 | cancel_order | Same order_id, only on request before preparation starts |
 
 Run `python dev.py --test` for automated checks. The MCP tests start Uvicorn on
@@ -303,6 +304,15 @@ budget and no exclusions. Send each of these separately in the same chat.
 Add one dish per turn. Use a name or a displayed number to answer an ambiguous
 edit. Each new message invalidates the previous opportunity to confirm.
 Cart buttons select the exact dish even when two dishes share a name.
+
+For chat cancellation, place a simulated order and immediately say
+“Cancel my order”. If multiple active orders exist, Genie lists numbered
+choices. “Cancel my latest order” or “Cancel order <full UUID>” identifies a
+specific order. Review the selected order, then type “Yes, cancel it” or use
+Confirm cancellation. “No” keeps the order. Finish both turns before the
+30-second preparation cutoff. Genie rechecks ownership and status at
+confirmation, and the cancellation tool checks again under the order lock.
+New turns invalidate old confirmation opportunities. The cart is unaffected.
 
 For a separate high-value test run `python -m app.genie.talk --budget 2500`
 and ask for 21 Gulab Jamun from Coastal Point 47. The first yes approves

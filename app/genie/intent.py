@@ -17,7 +17,8 @@ quantities, prices, IDs or approvals. Always provide action. Use [] for missing
 exclude_allergens. Use null for missing optional numbers and strings. Preserve dish and restaurant names, including numbers in names.
 Use preview for requests to review checkout. Use replace for swaps or requests
 to make a cart item less spicy. For a relative swap without a named replacement,
-leave dish null. Use view_cart for totals and track for order status.
+leave dish null. Use cancel for an order cancellation request (not removal of
+a cart item). Preserve an explicitly named restaurant. Use view_cart for totals and track for order status.
 Use order for a purchase request including "get me", search for browsing, clarify for vague requests.
 Diet or allergen filters alone are enough to search. For generic food or meal requests,
 leave dish null. Dessert is cuisine Desserts. Preserve specific dessert names in dish.
