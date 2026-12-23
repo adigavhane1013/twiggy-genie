@@ -168,11 +168,21 @@ An amount approval rotates the commerce ID and requires another turn.
 The MCP checkout service rechecks expiry, ownership, cart version and snapshot.
 The model cannot supply an approval ID or choose the checkout tool.
 
-The current chat edits one cart line at a time and considers replacements
-from the same restaurant. It re-reads live menus and carries forward earlier
-diet, allergy, price and ETA limits. An explicit request for a milder dish
-replaces the earlier spice minimum. Multi-line edits and free-form history
-recall remain outside this demo.
+### Mixed carts
+
+The planner limits additions to the current restaurant and divides the remaining
+budget by the requested portion count. A replacement can reuse the selected
+line's subtotal. Spice and ETA preferences for edits are kept per dish.
+A full-cart review goes through the same MCP preview and confirmation flow
+as a single dish. When several lines conflict, removal can proceed one line
+at a time. All remaining conflicts still block checkout.
+
+An ambiguous edit saves the operation, candidate lines and cart version for
+one follow-up. An answer by name or number must resolve to one current dish.
+The web stepper sends an optional cart_edit with dish_id, version and the
+desired quantity (zero removes the line). Genie validates the text and line
+against the current user's cart and sends expected_version to the MCP tool.
+A stale choice requires a fresh review. One turn changes at most one target.
 
 ## Live responses
 

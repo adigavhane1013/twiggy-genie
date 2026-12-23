@@ -290,6 +290,20 @@ something less spicy". Check each preview. Reply "yes" to place the simulated
 order or "no" to decline. After placement try "track my order". Type "exit"
 to stop. Starting the demo again creates another account.
 
+To test a mixed cart, start with a fresh Pune vegetarian account with a ₹500
+budget and no exclusions. Send each of these separately in the same chat.
+
+1. “Order one Kadai Paneer from Masala Kitchen 17”
+2. “Add Chole Bhature as well”
+3. “Show my cart” and “Preview my order” to review both dishes.
+4. “Make it two” and then “paneer”. The increased total exceeds ₹500, so
+   the cart should stay unchanged.
+5. “Remove Chole Bhature” and then “Preview my order” to review the remaining dish.
+
+Add one dish per turn. Use a name or a displayed number to answer an ambiguous
+edit. Each new message invalidates the previous opportunity to confirm.
+Cart buttons select the exact dish even when two dishes share a name.
+
 For a separate high-value test run `python -m app.genie.talk --budget 2500`
 and ask for 21 Gulab Jamun from Coastal Point 47. The first yes approves
 the amount. A second yes to the updated preview places the simulated order.

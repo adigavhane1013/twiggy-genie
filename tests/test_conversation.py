@@ -32,6 +32,15 @@ def chat_user(mcp_base, monkeypatch):
         "dairy search": dict(action="search", exclude_allergens=["dairy"]),
         "budget question": dict(action="clarify", max_total=200),
         "rice please": dict(action="order", dish="Jeera Rice", restaurant="Masala Kitchen 17"),
+        "Add Chole Bhature as well": dict(action="order", dish="Chole Bhature"),
+        "show chole": dict(action="search", dish="Chole Bhature"),
+        "double paneer": dict(action="set_quantity", quantity=2, target="paneer"),
+        "remove paneer": dict(action="remove", target="paneer"),
+        "remove rice dish": dict(action="remove", target="Jeera Rice"),
+        "remove chole": dict(action="remove", target="chole"),
+        "remove rice": dict(action="remove", target="rice"),
+        "add elsewhere": dict(action="order", dish="Jeera Rice", restaurant="Dosa House 41"),
+        "add paratha": dict(action="order", dish="Aloo Paratha"),
         "grill chicken": dict(action="order", dish="chicken", restaurant="Grill Cafe 59", diet="nonveg"),
         "veg search": dict(action="search", diet="veg"),
         "unknown exclusion": dict(action="search", exclude_allergens=["sesame"]),
@@ -417,3 +426,158 @@ def test_model_other_with_exclusion(chat_user):
     assert result["status"] == "blocked"
     assert "Kadai Paneer" in result["message"] and "dairy" in result["message"]
     assert not send(a, "yes", result)["trace"]
+
+
+def pair(a):
+    first = send(a, "paneer")
+    second = send(a, "Add Chole Bhature as well", first)
+    assert second["status"] == "preview", second
+    return second
+
+
+def basket(result):
+    return {i["dish_id"]: i["quantity"] for i in result["cart"]["items"]}
+
+
+def test_multi_checkout(chat_user):
+    a = chat_user()
+    two = pair(a)
+    assert basket(two) == {"D0412": 1, "D0410": 1}
+    assert two["cart"]["total"] == 456
+    _, review = streamed(a, "preview", two)
+    assert review["status"] == "preview"
+    assert review["cart"] == two["cart"]
+    order = send(a, "yes", review)["order"]
+    assert len(order["items"]) == 2 and order["total"] == 456
+    assert not a.get("/api/cart").json()["items"]
+
+
+def test_multi_target_and_budget(chat_user):
+    a = chat_user()
+    two = pair(a)
+    assert send(a, "double paneer", two)["status"] == "blocked"
+    assert send(a, "add paratha")["status"] in {"blocked", "no_match"}
+    assert send(a, "add elsewhere")["status"] == "blocked"
+    assert send(a, "remove rice")["status"] == "clarify"
+    assert a.get("/api/cart").json() == two["cart"]
+    changed = send(a, "swap")
+    assert basket(changed) == {"D0410": 1, "D0422": 1}
+    assert basket(send(a, "remove chole", changed)) == {"D0422": 1}
+
+
+def test_multi_clarification(chat_user):
+    a = chat_user(1000)
+    pair(a)
+    ask = send(a, "two")
+    assert ask["status"] == "clarify" and ask["message"].count("?") == 1
+    assert "Paneer" in ask["message"] and "Chole" in ask["message"]
+    result = send(a, "paneer", ask)
+    assert result["status"] == "preview"
+    assert {i["name"].split()[0]: i["quantity"] for i in result["cart"]["items"]} == {
+        "Kadai": 2, "Chole": 1}
+    assert send(a, "yes", result)["order"]["total"] == result["cart"]["total"]
+
+
+def test_multi_stale_clarification(chat_user):
+    a = chat_user(1000)
+    pair(a)
+    ask = send(a, "two")
+    change = a.patch("/api/cart/items/D0412", json={"quantity": 2}).raise_for_status().json()
+    assert send(a, "first", ask)["status"] == "blocked"
+    assert a.get("/api/cart").json() == change
+
+
+def test_multi_existing_options(chat_user):
+    a = chat_user()
+    first = send(a, "paneer")
+    choices = send(a, "show chole", first)["options"]
+    assert all(i["restaurant_id"] == "R017" and i["price"] <= 272 for i in choices)
+    review = send(a, "show chole")
+    assert basket(send(a, "first", review)) == {"D0410": 1, "D0412": 1}
+
+
+def test_multi_exclusion_and_recovery(chat_user):
+    a = chat_user()
+    two = pair(a)
+    blocked = send(a, "I am allergic to dairy.", two)
+    assert blocked["status"] == "blocked"
+    assert send(a, "preview", blocked)["status"] == "blocked"
+    assert send(a, "yes")["status"] == "clarify"
+    removed = send(a, "remove paneer")
+    assert basket(removed) == {"D0410": 1}
+    assert send(a, "preview", removed)["status"] == "preview"
+
+
+def add_lines(client, *entries):
+    for key, qty in entries:
+        client.post("/api/cart/items", json={"dish_id": key, "quantity": qty}).raise_for_status()
+
+
+def test_multi_approve_amount(chat_user):
+    a = chat_user(2500)
+    add_lines(a, ("D0412", 8), ("D0410", 1))
+    review = send(a, "preview")
+    assert review["cart"]["total"] == 2052
+    assert review["next_action"] == "approve_amount"
+    final = send(a, "yes", review)
+    assert final["next_action"] == "confirm_order"
+    assert not a.get("/api/orders").json()["orders"]
+    assert len(send(a, "yes", final)["order"]["items"]) == 2
+
+
+def test_multi_duplicate_names_and_stale_button(chat_user):
+    a = chat_user(1000)
+    add_lines(a, ("D0404", 1), ("D0405", 1))
+    ask = send(a, "remove rice dish")
+    assert ask["status"] == "clarify" and ask["message"].count("?") == 1
+    edit = dict(text="Remove Jeera Rice", cart_edit=dict(dish_id="D0405", version=2, quantity=0))
+    result = a.post("/api/genie/chat", json=edit).raise_for_status().json()
+    assert basket(result) == {"D0404": 1}
+    edit["cart_edit"]["dish_id"] = "D0404"
+    stale = a.post("/api/genie/chat", json=edit).raise_for_status().json()
+    assert stale["status"] == "blocked"
+    assert basket(send(a, "cart")) == {"D0404": 1}
+
+
+def test_multi_numbered_edit_and_stale_preview(chat_user):
+    a = chat_user(1000)
+    initial = pair(a)
+    first, second = initial["cart"]["items"]
+    ask = send(a, "remove", initial)
+    assert f"1. {first['name']}" in ask["message"]
+    assert f"2. {second['name']}" in ask["message"]
+    result = send(a, "second", ask)
+    assert result["cart"]["items"] == [first]
+    assert result["cart"]["total"] == first["subtotal"]
+    assert send(a, "yes", result)["status"] == "clarify"
+    assert not a.get("/api/orders").json()["orders"]
+
+
+def test_multi_button_version_and_increase(chat_user):
+    a = chat_user(1000)
+    cart = pair(a)["cart"]
+    data = dict(text="Set quantity of Kadai Paneer (Special) to 2",
+                cart_edit=dict(dish_id="D0412", version=cart["version"], quantity=2))
+    result = a.post("/api/genie/chat", json=data).raise_for_status().json()
+    assert result["status"] == "preview"
+    assert basket(result) == {"D0412": 2, "D0411": 1}
+    assert result["cart"]["total"] == 742
+
+
+def test_multi_recover_by_removing_both_conflicts(chat_user):
+    a = chat_user()
+    pair(a)
+    assert send(a, "I am allergic to dairy and gluten.")["status"] == "blocked"
+    first = send(a, "remove paneer")
+    assert first["cart"]["blocked_reason"]
+    assert send(a, "preview")["status"] == "blocked"
+    assert not send(a, "remove chole")["cart"]["items"]
+
+
+def test_multi_summary_and_named_quantity(chat_user):
+    a = chat_user(1000)
+    pair(a)
+    result = send(a, "double paneer")
+    assert basket(result) == {"D0412": 2, "D0411": 1}
+    summary = send(a, "show my cart", result)["message"]
+    assert "Paneer" in summary and "Chole" in summary and "₹742" in summary

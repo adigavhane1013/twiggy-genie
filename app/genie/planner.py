@@ -14,6 +14,7 @@ class State(TypedDict, total=False):
     intent: Intent
     cart: dict
     limits: Limits
+    per_portion: int
     restaurants: list[dict]
     fallback: str
     options: list[dict]
@@ -83,8 +84,15 @@ def build_graph(client: GenieClient, profile):
                     intent.max_total, intent.min_spice is not None, intent.max_spice is not None,
                     intent.max_eta_minutes, intent.exclude_allergens)):
             return stop("clarify", "What dish or cuisine would you like?")
-        if cart["items"] and intent.action == "order":
-            return stop("clarify", "Your cart already has items. Would you like to edit it?")
+        if cart["items"]:
+            restaurant = cart["restaurant_name"]
+            if intent.restaurant and words(intent.restaurant) != words(restaurant):
+                return stop("blocked", f"Your cart is from {restaurant}. "
+                            "Clear it before changing restaurants.")
+            if cart.get("blocked_reason"):
+                return stop("blocked", cart["blocked_reason"])
+            if intent.action == "order" and not intent.dish:
+                return stop("clarify", f"Which dish from {restaurant} should I add?")
         try:
             limits = resolve(intent, profile, cart["budget"])
         except ValueError as exc:
@@ -96,9 +104,11 @@ def build_graph(client: GenieClient, profile):
             if INGREDIENTS.get(allergen, set()).intersection(words(intent.dish)):
                 return stop("blocked", f"That dish conflicts with your {allergen} exclusion. "
                             "Would you like an alternative?")
-        if limits.max_total < (intent.quantity or 1):
-            return stop("no_match", "The requested portions cannot fit your budget.")
-        return {"limits": limits, "cart": cart}
+        remaining = limits.max_total - cart.get("total", 0)
+        per_portion = remaining // (intent.quantity or 1)
+        if per_portion < 1:
+            return stop("no_match", "The requested portions cannot fit your remaining budget.")
+        return {"limits": limits, "cart": cart, "per_portion": per_portion}
 
     async def discover(state: State):
         i, limits = state["intent"], state["limits"]
@@ -110,13 +120,19 @@ def build_graph(client: GenieClient, profile):
             cuisine = "Biryani"
         filters = dict(
             open_only=True,
-            max_price=limits.max_total // (i.quantity or 1),
+            max_price=state["per_portion"],
             veg_only=limits.diet in {"veg", "jain"}, max_eta_minutes=i.max_eta_minutes,
         )
         rows = await client.call("search_restaurants", cuisine=cuisine, **filters)
         choices = [r for r in rows["restaurants"] if r["is_open"] and
                    (not i.restaurant or words(r["name"]) == words(i.restaurant))]
-        if not choices and not i.restaurant and not state["cart"]["items"]:
+        cart = state["cart"]
+        if cart["items"]:
+            choices = [r for r in choices if r["id"] == cart["restaurant_id"]]
+            if not choices:
+                return stop("no_match", f"No matching dishes at {cart['restaurant_name']} "
+                            f"within ₹{state['per_portion']} per portion. Your cart is unchanged.")
+        if not choices and not i.restaurant and not cart["items"]:
             # Keep the budget, portion count, diet, allergies, spice and ETA.
             # A different category can only produce a list for explicit selection.
             fallback = None
@@ -157,7 +173,7 @@ def build_graph(client: GenieClient, profile):
             menu = await client.call(
                 "get_menu", restaurant_id=r["id"], jain_only=limits.diet == "jain",
                 veg_type="veg" if limits.diet in {"veg", "jain"} else None,
-                max_price=limits.max_total // (i.quantity or 1), max_eta_minutes=i.max_eta_minutes,
+                max_price=state["per_portion"], max_eta_minutes=i.max_eta_minutes,
                 min_spice=i.min_spice or 0, max_spice=5 if i.max_spice is None else i.max_spice,
                 exclude_allergens=limits.exclude_allergens,
             )

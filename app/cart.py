@@ -126,7 +126,10 @@ class CartService:
         if not proposed:
             limit = None
         result = self._summary(proposed, limit)
-        if result.blocked_reason:
+        # A user can remove conflicting lines one at a time. Never allow an
+        # addition, replacement or quantity increase while still blocked.
+        removal_only = proposed.items() < self.quantities.items()
+        if result.blocked_reason and not removal_only:
             raise HTTPException(409, result.blocked_reason)
         if proposed == self.quantities and limit == self.cart.max_total:
             return result

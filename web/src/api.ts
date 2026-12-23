@@ -5,13 +5,16 @@ export type Profile = {
   budget: number;
   address?: string | null;
 };
+export type CartEdit = { version: number; dish_id: string; quantity: number };
 export type Line = {
+  dish_id: string;
   name: string;
   quantity: number;
   subtotal: number;
   allergens: string[];
 };
 export type Cart = {
+  version: number;
   blocked_reason?: string | null;
   restaurant_name: string | null;
   total: number;
@@ -50,6 +53,7 @@ export type Result = {
   expires_at?: string;
 };
 export const blank: Cart = {
+  version: 0,
   items: [],
   total: 0,
   restaurant_name: null,

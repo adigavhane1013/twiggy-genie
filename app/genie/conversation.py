@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from .constraints import resolve
 from .restrictions import EXCLUSION, explicit, tighten
 from .intent import Intent, extract
-from .planner import matches, plan, rank, safe, stop
+from .planner import matches, plan, rank, safe, stop, words
 
 YES = {"yes", "yes, place it", "yes place it", "haan", "ha"}
 NO = {"no", "nope", "nahi", "nahin"}
@@ -64,30 +64,81 @@ async def acknowledge(client, exclusions):
     return dict(status="cart", cart=cart, message=message)
 
 
-async def edit(client, profile, memory, intent):
+def cart_summary(cart):
+    items = ", ".join(f"{x['quantity']} × {x['name']} (₹{x['subtotal']})" for x in cart["items"])
+    return f"{items}. Total ₹{cart['total']}." if items else "Your cart is empty."
+
+
+def remember_line(memory, cart, dish_id, request):
+    # A milder swap on one line must not change another line's spice range.
+    active = {item["dish_id"] for item in cart["items"]}
+    previous = memory.get("line_limits", {})
+    memory["line_limits"] = {k: v for k, v in previous.items() if k in active}
+    memory["line_limits"][dish_id] = request.model_dump()
+
+
+async def review(client, memory, cart):
+    preview = await client.call("preview_order")
+    if preview["cart"]["version"] != cart["version"]:
+        return stop("blocked", "Your cart changed. Please review it again.")
+    return show(memory, preview)
+
+
+def ask_line(memory, cart, intent, candidates):
+    memory["edit_choice"] = dict(version=cart["version"], intent=intent.model_dump(),
+                                 items=candidates)
+    names = ", ".join(f"{i}. {x['name']} (₹{x['unit_price']} each)"
+                      for i, x in enumerate(candidates, 1))
+    return stop("clarify", f"{names}. Which item should I change?")
+
+
+async def edit(client, profile, memory, intent, *, dish_id=None, version=None, button_text=None):
     cart = await client.call("view_cart")
-    if intent.action == "preview":
-        warning = allergy_warning(cart, intent.exclude_allergens)
-        if warning:
-            return dict(status="blocked", cart=cart, message=warning)
+    if version is not None and cart["version"] != version:
+        return stop("blocked", "Your cart changed. Please review it again.")
     lines = cart["items"]
     if not lines:
         return stop("clarify", "Which dish would you like to add?")
-    if len(lines) != 1:
-        return stop("clarify", "Please review the multiple items in your cart before editing.")
-    line = lines[0]
-    args = dict(dish_id=line["dish_id"], expected_version=cart["version"])
+    if intent.restaurant and words(intent.restaurant) != words(cart["restaurant_name"]):
+        return stop("blocked", "That restaurant does not match your cart.")
+    if intent.action == "preview":
+        warning = allergy_warning(cart, intent.exclude_allergens) or cart.get("blocked_reason")
+        if warning:
+            return dict(status="blocked", cart=cart, message=warning)
+        if intent.max_eta_minutes and (cart["eta_minutes"] or 0) > intent.max_eta_minutes:
+            return stop("blocked", "Your cart exceeds the requested delivery time.")
+        if len(lines) > 1:
+            return await review(client, memory, cart)
+
     target = intent.target or (intent.dish if intent.action != "replace" else None)
-    if target and not matches(line["name"], target):
-        return stop("clarify", f"Did you mean {line['name']}?")
+    if dish_id:
+        candidates = [x for x in lines if x["dish_id"] == dish_id]
+    else:
+        candidates = [x for x in lines if matches(x["name"], target)]
+    if not candidates:
+        return stop("clarify", "I couldn't find that item. Which cart item did you mean?")
+    if len(candidates) > 1:
+        return ask_line(memory, cart, intent, candidates)
+    line = candidates[0]
+    if button_text is not None:
+        expected = (f"Remove {line['name']}" if intent.action == "remove" else
+                    f"Set quantity of {line['name']} to {intent.quantity}")
+        if button_text != expected:
+            return stop("blocked", "Cart action changed. Please refresh your cart.")
+    args = dict(dish_id=line["dish_id"], expected_version=cart["version"])
     if intent.action == "remove":
         updated = await client.call("remove_item", **args)
-        memory.pop("constraints", None)
-        return dict(status="cart", message="Removed the item.", cart=updated)
+        memory.get("line_limits", {}).pop(line["dish_id"], None)
+        message = f"Removed {line['name']}."
+        if updated.get("blocked_reason"):
+            message += " Checkout is still blocked. " + updated["blocked_reason"]
+        return dict(status="cart", message=message, cart=updated)
 
-    request, limits = merge(memory.get("constraints"), intent, profile, cart)
+    previous = memory.get("line_limits", {}).get(line["dish_id"])
+    request, limits = merge(previous, intent, profile, cart)
+    available = limits.max_total - (cart["total"] - line["subtotal"])
     # Retain tighter restrictions even if this proposed edit fails.
-    memory["constraints"] = request.model_dump()
+    remember_line(memory, cart, line["dish_id"], request)
     menu = await client.call("get_menu", restaurant_id=cart["restaurant_id"])
     current = next((d for d in menu["dishes"] if d["id"] == line["dish_id"]), None)
     if not current or not menu["is_open"]:
@@ -108,22 +159,21 @@ async def edit(client, profile, memory, intent):
                 return stop("no_match", "This dish is already at the lowest spice level.")
             request = request.model_copy(update={"min_spice": None, "max_spice": ceiling})
         choices = [d for d in menu["dishes"] if d["id"] != line["dish_id"]
+                   and d["price"] * quantity <= available
                    and matches(d["name"], intent.dish) and safe(d, request, limits)]
         if not choices:
             return stop("no_match", "No suitable replacement. Your cart is unchanged.")
         best = min(choices, key=rank)
         cart = await client.call("replace_item", **args, new_dish_id=best["id"])
     else:
-        if not safe(current, request, limits):
+        if current["price"] * quantity > available or not safe(current, request, limits):
             return stop("blocked", f"That would exceed ₹{limits.max_total} or conflict with "
                         "your restrictions. Your cart is unchanged.")
         if intent.action == "set_quantity":
             cart = await client.call("set_quantity", **args, quantity=quantity)
-    memory["constraints"] = request.model_dump()
-    preview = await client.call("preview_order")
-    if preview["cart"]["version"] != cart["version"]:
-        return stop("blocked", "Your cart changed. Please review it again.")
-    return show(memory, preview)
+    chosen_id = best["id"] if intent.action == "replace" else line["dish_id"]
+    remember_line(memory, cart, chosen_id, request)
+    return await review(client, memory, cart)
 
 
 # Accept only complete selections. A choice with extra requirements needs
@@ -155,21 +205,20 @@ async def select_dish(client, profile, memory, suggestions, index):
     chosen = suggestions["items"][index]
     intent = Intent.model_validate(suggestions["intent"])
     cart = await client.call("view_cart")
-    if cart["items"] or cart["version"] != suggestions["version"]:
+    if (cart["version"] != suggestions["version"] or
+            (cart["items"] and cart["restaurant_id"] != chosen["restaurant_id"])):
         return stop("blocked", "Please review your cart before choosing a dish.")
     limits = resolve(intent, profile, cart["budget"])
     menu = await client.call("get_menu", restaurant_id=chosen["restaurant_id"])
     dish = next((d for d in menu["dishes"] if d["id"] == chosen["id"]), None)
     if (not menu["is_open"] or not dish or not safe(dish, intent, limits)
+            or cart["total"] + dish["price"] * (intent.quantity or 1) > limits.max_total
             or any(dish[k] != chosen[k] for k in ("name", "price", "allergens", "spice_level"))):
         return stop("blocked", "That option changed or is unavailable. Please search again.")
     updated = await client.call("add_to_cart", dish_id=dish["id"], quantity=intent.quantity or 1,
                                 expected_version=cart["version"], max_total=limits.max_total)
-    memory["constraints"] = intent.model_dump()
-    preview = await client.call("preview_order")
-    if preview["cart"]["version"] != updated["version"]:
-        return stop("blocked", "Your cart changed. Please review it again.")
-    return show(memory, preview)
+    remember_line(memory, updated, dish["id"], intent)
+    return await review(client, memory, updated)
 
 
 def history_request(text):
@@ -219,7 +268,7 @@ async def recall_meal(client, memory, request):
         return stop("clarify", "Your cart already has items. Would you like to review it?")
     updated = await client.call("repeat_to_cart", order_id=meal["order_id"],
                                 expected_version=cart["version"])
-    memory.pop("constraints", None)
+    memory.pop("line_limits", None)
     preview = await client.call("preview_order")
     if updated["version"] != preview["cart"]["version"]:
         return stop("blocked", "Your cart changed. Please review it again.")
@@ -229,12 +278,20 @@ async def recall_meal(client, memory, request):
     return result
 
 
-async def respond(client, profile, memory, text, pending, persist):
+async def respond(client, profile, memory, text, pending, persist, button=None):
     answer = reply(text)
     suggestions = memory.pop("suggestions", None)
+    choice = memory.pop("edit_choice", None)
+    if button is not None:
+        fields = dict.fromkeys(Intent.model_fields)
+        fields.update(action="set_quantity" if button.quantity else "remove",
+                      quantity=button.quantity or None, exclude_allergens=[], less_spicy=False)
+        fields.update(memory.get("safety", {}))
+        return await edit(client, profile, memory, Intent(**fields), dish_id=button.dish_id,
+                          version=button.version, button_text=text)
     if answer == "reset chat restrictions":
         await persist({})
-        memory.pop("constraints", None)
+        memory.pop("line_limits", None)
         return stop("clarify", "Chat restrictions cleared. Saved preferences still apply. "
                     "What would you like?")
 
@@ -255,6 +312,20 @@ async def respond(client, profile, memory, text, pending, persist):
         return stop("clarify", "I can't safely apply those changes to a past order. "
                     "What dish and restrictions should I search for instead?")
     index = selection(answer)
+    if choice and safety == prior and answer not in YES | NO:
+        items = choice["items"]
+        if answer.isdecimal() and len(answer) <= 3:
+            index = int(answer) - 1
+        if index is not None:
+            selected = items[index:index + 1] if 0 <= index < len(items) else []
+        else:
+            selected = [x for x in items if matches(x["name"], answer.removeprefix("the "))]
+        if len(selected) == 1:
+            return await edit(client, profile, memory, Intent.model_validate(choice["intent"]),
+                              dish_id=selected[0]["dish_id"], version=choice["version"])
+        if selected or index is not None:
+            memory["edit_choice"] = choice
+            return stop("clarify", "Which numbered cart item do you mean?")
     if index is not None:
         return await select_dish(client, profile, memory, suggestions, index)
     if answer in YES:
@@ -263,14 +334,14 @@ async def respond(client, profile, memory, text, pending, persist):
         result = await client.confirm_preview(pending)
         if pending["next_action"] == "approve_amount":
             return show(memory, result)
-        memory.pop("constraints", None)
+        memory.pop("line_limits", None)
         memory["order_id"] = result["order_id"]
         return dict(status="placed", message="Simulated order placed.", order=result)
     if answer in NO:
         return stop("declined", "No order placed. Your cart is unchanged.")
     if answer in {"cart", "view cart", "what's my total?", "what's my total", "show my cart"}:
         cart = await client.call("view_cart")
-        return dict(status="cart", cart=cart, message=f"Your cart total is ₹{cart['total']}.")
+        return dict(status="cart", cart=cart, message=cart_summary(cart))
     if answer in {"preview", "preview order", "show preview", "track", "track my order"}:
         command = "track" if answer.startswith("track") else "preview"
         fields = dict.fromkeys(Intent.model_fields)
@@ -310,12 +381,12 @@ async def respond(client, profile, memory, text, pending, persist):
         return stop("clarify", "Please request a fresh preview to confirm.")
     if action == "view_cart":
         cart = await client.call("view_cart")
-        return dict(status="cart", cart=cart, message=f"Your cart total is ₹{cart['total']}.")
+        return dict(status="cart", cart=cart, message=cart_summary(cart))
     if action in {"set_quantity", "replace", "remove", "preview"}:
         return await edit(client, profile, memory, intent)
     state = await plan(client, profile, intent)
     if state["status"] == "preview":
-        memory["constraints"] = intent.model_dump()
+        remember_line(memory, state["preview"]["cart"], state["options"][0]["id"], intent)
         return show(memory, state["preview"])
     if state.get("options"):
         memory["suggestions"] = dict(items=state["options"], intent=intent.model_dump(),

@@ -38,6 +38,7 @@ import {
   diets,
   statusLabel,
   type Cart,
+  type CartEdit,
   type Order,
   type Result,
   type Tool,
@@ -228,7 +229,7 @@ function Bubble({
             <div className="review">
               <b>{result.cart.restaurant_name}</b>
               {result.cart.items.map((x) => (
-                <div key={x.name}>
+                <div key={x.dish_id}>
                   <div className="row">
                     <span>
                       {x.quantity} × {x.name}
@@ -374,7 +375,13 @@ function App() {
     if (id !== selected || id === null) updateTurn(undefined);
     input.current?.focus();
   }
-  async function send(value: string) {
+  function editLine(line: Cart["items"][number], quantity: number) {
+    const text = quantity === 0
+      ? `Remove ${line.name}`
+      : `Set quantity of ${line.name} to ${quantity}`;
+    void send(text, { version: cart.version, dish_id: line.dish_id, quantity });
+  }
+  async function send(value: string, cart_edit?: CartEdit) {
     const prompt = value.trim();
     if (!prompt || sending.current) return;
     sending.current = true;
@@ -402,7 +409,7 @@ function App() {
       await stream(
         "/genie/chat/stream",
         session.token,
-        { text: prompt, reply_to: turn },
+        { text: prompt, reply_to: turn, cart_edit },
         control.signal,
         (event, data) => {
           const tool = data as Tool;
@@ -540,8 +547,8 @@ function App() {
       ) : (
         <div className="lines space-y-4">
           <h3>{cart.restaurant_name}</h3>
-          {cart.items.map((x, i) => (
-            <div key={i} className="space-y-2">
+          {cart.items.map((x) => (
+            <div key={x.dish_id} className="space-y-2">
               <div className="row">
                 <strong>{x.name}</strong>
                 <b>₹{x.subtotal}</b>
@@ -552,32 +559,28 @@ function App() {
               <div className="stepper">
                 <button
                   disabled={busy}
-                  aria-label="Decrease"
-                  onClick={() =>
-                    send(
-                      x.quantity === 1
-                        ? "Remove " + x.name
-                        : "Set quantity of " +
-                            x.name +
-                            " to " +
-                            (x.quantity - 1),
-                    )
-                  }
+                  aria-label={`${x.quantity === 1 ? "Remove" : "Decrease"} ${x.name}`}
+                  onClick={() => editLine(x, x.quantity - 1)}
                 >
                   {x.quantity === 1 ? <Trash2 /> : <Minus />}
                 </button>
                 {x.quantity}
                 <button
                   disabled={busy}
-                  aria-label="Increase"
-                  onClick={() =>
-                    send(
-                      "Set quantity of " + x.name + " to " + (x.quantity + 1),
-                    )
-                  }
+                  aria-label={`Increase ${x.name}`}
+                  onClick={() => editLine(x, x.quantity + 1)}
                 >
                   <Plus />
                 </button>
+                {x.quantity > 1 && (
+                  <button
+                    disabled={busy}
+                    aria-label={`Remove ${x.name}`}
+                    onClick={() => editLine(x, 0)}
+                  >
+                    <Trash2 />
+                  </button>
+                )}
               </div>
             </div>
           ))}

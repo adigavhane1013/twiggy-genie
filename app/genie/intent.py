@@ -21,7 +21,10 @@ leave dish null. Use view_cart for totals and track for order status.
 Use order for a purchase request including "get me", search for browsing, clarify for vague requests.
 Diet or allergen filters alone are enough to search. For generic food or meal requests,
 leave dish null. Dessert is cuisine Desserts. Preserve specific dessert names in dish.
-For edits put the existing dish in target and the new dish in dish. For an implicit
+Use order for "add Chole Bhature as well", with dish "Chole Bhature". Drop
+words such as "also" and "as well" from the dish. Preserve an explicit restaurant.
+"Make the paneer two" is set_quantity, target paneer, quantity 2. "Remove chole"
+is remove, target chole. Never guess a target for "it". For edits put the existing dish in target and the new dish in dish. For an implicit
 reference leave target null. 'Make it two' means set_quantity with quantity 2.
 Set less_spicy=true only for an explicit reduction in spice. Otherwise set
 less_spicy=false, including for quantity changes. A bare yes or no is a reply.

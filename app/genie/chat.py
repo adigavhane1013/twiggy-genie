@@ -23,10 +23,19 @@ from .planner import stop
 router = APIRouter(prefix="/api/genie", tags=["Genie"])
 
 
+class CartEdit(BaseModel):
+    """An exact cart button action. A zero quantity means remove this line."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: int = Field(ge=0)
+    dish_id: str = Field(pattern=r"^D[0-9]{4}$")
+    quantity: int = Field(ge=0)
+
+
 class Message(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=2000)
     reply_to: UUID | None = None
+    cart_edit: CartEdit | None = None
 
 
 def start_turn(owner, reply_to):
@@ -43,6 +52,7 @@ def start_turn(owner, reply_to):
         memory = dict(row.memory)
         if not reply_to:
             memory.pop("suggestions", None)
+            memory.pop("edit_choice", None)
         pending = memory.pop("pending", None)
         # Consume the decision before network I/O. A failed request cannot replay it.
         row.memory = dict(memory)
@@ -92,7 +102,8 @@ async def run_turn(body, owner, auth, turn, user, memory, pending, emit=None):
                 memory["safety"] = limits
 
             try:
-                result = await respond(client, user, memory, body.text, pending, persist)
+                result = await respond(client, user, memory, body.text, pending, persist,
+                                       body.cart_edit)
             except (ToolError, IntentError) as exc:
                 result = stop("blocked", str(exc))
                 result["error_source"] = "model" if isinstance(exc, IntentError) else "tool"
