@@ -14,7 +14,7 @@ def rejection(i):
 
 
 def test_old_report_keeps_ordinary_failures():
-    target, current, history = restore({"cases": [
+    target, current, history = restore({"grading_version": 2, "cases": [
         rejection(1) | dict(message="No matching dish"),
         rejection(2) | dict(outcome="unverified"), rejection(3)]})
     assert remaining(target, current) == [3]
@@ -35,7 +35,7 @@ def test_interrupted_run_and_no_replay_after_tool():
     assert not limited(rejection(2) | dict(violations=["diet"]))
     assert remaining([1, 2, 3], {1: row, 2: rejection(2)}) == [2, 3]
     with pytest.raises(ValueError):
-        restore({"cases": [row, row]})
+        restore({"grading_version": 2, "cases": [row, row]})
 
 
 def test_wait_hint(monkeypatch):
@@ -43,3 +43,8 @@ def test_wait_hint(monkeypatch):
     transport = httpx.MockTransport(lambda _: httpx.Response(429, headers={"Retry-After": "390"}))
     with pytest.raises(IntentError, match="Retry after 390 seconds"):
         asyncio.run(extract("lunch", transport=transport))
+
+
+def test_previous_grading_version_cannot_be_mixed():
+    with pytest.raises(ValueError, match="grading version"):
+        restore({"cases": [rejection(1)]})

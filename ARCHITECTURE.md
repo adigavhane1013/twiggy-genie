@@ -272,3 +272,17 @@ allergen labels before committing. A blocked line prevents the entire
 write. A separate preview uses the current destination and checks the
 resulting version. Existing confirmation rules still apply, including
 the second approval above ₹2,000.
+
+
+### Evaluation boundaries
+
+Grading v2 reconstructs quantity, price, diet, allergen and delivery
+constraints independently from the bundled catalogue and persisted cart.
+Reports contain a grading version; resume cannot combine different
+versions. Provider failures with no detected violation are errors, not
+successful refusals. The immutable 40-case benchmark stops at preview.
+A separate dialogue harness exercises confirmed simulated checkout,
+cart edits, late exclusions, cancellation, and delivered-order memory
+using fresh accounts and persisted state assertions per turn. It halts
+on the first failure to avoid approving an unexpected cart. Its metrics
+are reported separately from the supplied intents.

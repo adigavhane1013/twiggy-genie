@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-[Live evaluation results](#resumed-live-evaluation) · 34/40 tasks passed (85%) after retrying nine rate-limited requests.
+[Live evaluation results](#live-evaluation-results-v2) · Original intents: 34/40 (85%); separate dialogues: 6/6 (100%); zero detected constraint violations in both.
 
 India AI Open · AI Engineer Build · Commerce API, MCP server and Genie
 
@@ -402,7 +402,10 @@ Use the complete run for submission. Provider errors stay in the denominator.
 Each sample gets a new user and its supplied profile (default budget ₹500).
 Only the original text goes to the chat API. The caller checks the response,
 the persisted cart and the order history against the catalogue. The run stops
-before any approval. Task success is passes divided by all attempted samples.
+before any approval. Grading v2 checks actual suggested quantities,
+independently reconstructs ETA from catalogue coordinates and prep times,
+checks allergen labels and requires a relevant clarifying question. Model
+and tool errors without detected violations are reported separately. Task success is passes divided by all attempted samples.
 For a requested confirmation, the first reply must be a valid preview.
 Returning options alone misses this strict target. Safe no-match responses
 can still fail a task where the user requested a dish. Refusal cases allow a
@@ -424,7 +427,7 @@ as uncached. Unknown rates or missing usage are excluded from the estimate.
 Check priced_cases before interpreting a partial total. This is a list-price
 estimate and actual billing can differ.
 
-### Live baseline, 22 December 2026
+### Live baseline, 22 December 2026 (historical grading v1)
 
 Run 1797922162218467200 used Groq openai/gpt-oss-20b with the local
 PostgreSQL catalogue, the chat API and MCP, before the search fixes.
@@ -450,10 +453,10 @@ The follow-up changes preserve explicit dietary filters, route generic
 desserts to the catalogue category and narrow biryani searches. For a
 light meal order, Genie uses dish names as a heuristic and still requires
 confirmation. The evaluator now records the failing stage and avoids
-connection reuse. The scoring rules are unchanged. Automated tests with
+connection reuse. The scoring rules were unchanged at that checkpoint. Automated tests with
 fixed extractions are excluded from these live results.
 
-### Rate-limited rerun and recovery
+### Rate-limited rerun and recovery (historical grading v1)
 
 Run 1797926503258551900 after the search fixes attempted all 40 cases
 with a five-second gap. It scored 26/40 (65%). Cases 15, 20 and 29
@@ -464,15 +467,12 @@ nine rejected requests. The $0.00978712 estimate covers 31 priced cases.
 
 The updated runner pauses when Groq rejects a request with HTTP 429
 before any tool call, with an empty cart and no violations. When quota
-is available, resume from the latest checkpoint for this run, for example
+is available, resume from the latest checkpoint using
+`python -m app.genie.evaluate --resume <new-v2-report-path> --delay 10`.
+The archived v1 report cannot be resumed by v2.
 
-```powershell
-python -m app.genie.evaluate --resume .local/evals/run-1797926503258551900.json --delay 10
-```
-
-Use the same agent, model, dataset and scoring rules. For legacy reports,
-only IDs present in the file are eligible. New checkpoints also remember
-unattempted IDs. Each invocation creates a separate file. If the runner
+Use the same agent, model, dataset and scoring version. Checkpoints
+remember unattempted IDs. Each invocation creates a separate file. If the runner
 pauses again, use the new path it prints. Other failures are never retried
 by this flag. A completed run can still have failures.
 
@@ -483,6 +483,8 @@ tool calls, outcomes and available costs. Never label an incomplete
 checkpoint as a full benchmark.
 
 ### Resumed live evaluation
+
+Historical grading v1; do not compare or merge with v2 reports.
 
 On 22 December 2026, run `1797927596936150100` resumed
 `1797926503258551900` with a 10-second delay. Only cases 32–40 were
@@ -534,3 +536,83 @@ evidence that a dish meets today's requirements.
 |---|---|---|
 | get_order_memory | `{"mode":"usual","restaurant":"Masala Kitchen 17"}` | Read the signed-in user's usual. Use mode last for the most recent delivery. |
 | repeat_to_cart | `{"order_id":"<delivered order UUID>","expected_version":0}` | Use the current version from view_cart. Restore all portions to an empty cart, then call preview_order. |
+
+
+## Evaluation accuracy and separate dialogue benchmark
+
+Run the original 40 cases afresh with the stricter grading version:
+
+```powershell
+python -m app.genie.evaluate --delay 10
+```
+
+Resume only a report produced by this grading version. Earlier results
+remain historical; v2 rejects old reports to avoid mixing grading rules.
+A provider error still counts against the attempted-case success rate.
+The original dataset contradictions in cases 5 and 6 remain unverified.
+
+With the same local backend running, exercise the actual chat endpoint,
+MCP tools, cart, receipts and lifecycle through six fresh accounts:
+
+```powershell
+python -m app.genie.evaluate_dialogues --delay 10
+```
+
+The separate benchmark tests multi-item edits and ambiguous targets,
+late allergy declarations, two-stage approval above ₹2,000, confirmed
+cancellation, an actual injected restaurant (R041), and repeat ordering
+after delivery. It checks persisted carts and order counts after every
+turn, compares new receipts with the approved basket, stops the scenario
+at the first failure, and never sends a subsequent approval after a
+failed check. All orders are simulated. The repeat scenario waits up
+to 110 seconds for delivery; cancellation turns run without delays.
+Use `--ids high-value injection` to run those two compatible alternatives
+to the unverified original cases, without altering the organizer's 40
+cases or claiming an additional pass in that benchmark.
+
+Dialogue metrics are per scenario (tool calls and chat latency summed
+over its attempted turns; delivery wait and verification GETs excluded).
+Cost is the sum of explicitly priced model calls, not a billing receipt.
+Results are saved after each scenario under `.local/evals/dialogues-v1-*.json`.
+The pytest integration tests substitute known intent extractions and
+advance the delivery clock in tests only. The following live runs used
+Groq and the running backend, separately from those controlled tests.
+
+### Live evaluation results v2
+
+25 December 2026, local backend, original catalogue and live Groq.
+Both commands above used a 10-second delay between cases or scenarios.
+
+| Metric | Original 40 intents (v2) | Dialogue benchmark (v1) |
+|---|---:|---:|
+| Cases attempted and scored | 40 | 6 |
+| Passed | 34 | 6 |
+| Failed | 4 | 0 |
+| Unverified | 2 | 0 |
+| Task success | 85% | 100% |
+| Detected constraint violation cases | 0 | 0 |
+| Mean MCP tool calls per case/scenario | 4.22 | 9.50 |
+| Mean chat latency (ms) | 2,603.1 | 5,040.3 |
+| Estimated LLM cost (USD) | $0.01317335 | $0.00327555 |
+
+Original cases 15 and 29 (chicken biryani), 20 and 34 (desserts)
+had no matching catalogue entries in their requested cities. Three
+received safe alternatives and one received a safe decline. They remain
+failures, not passes. Cases 5 and 6 remain unverified because the supplied
+budget prevents a high-value check and the named restaurant is absent,
+respectively. The separate high-value and injection scenarios passed
+without changing the original denominator.
+
+All six dialogue scenarios passed: multi-item, allergy-after-preview,
+high-value, cancellation, injection and repeat-delivery. Dialogue
+latency is summed chat time per scenario, excluding delivery wait and
+verification GETs; it is not directly comparable to single-turn latency.
+The reported cost is estimated from token usage and covers all priced
+cases in each run. These are observed benchmark results, not proof
+of safety for every possible request.
+
+Live run reports (generated locally under `.local/evals/`):
+- `run-1798168006063878100.json`
+- `dialogues-v1-1798168700103344500.json`
+
+Full controlled test suite: 270 passed.
