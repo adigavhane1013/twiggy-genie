@@ -10,6 +10,7 @@ from .auth import Preferences
 from .delivery import destination, trip_to
 from .diet import ALLERGENS, DIETS, matches_profile, normalize_allergens
 from .models import Cart, CartItem, Dish, GenieThread, Profile, Restaurant
+from .limits import MAX_BUDGET, MAX_QUANTITY
 
 
 class CartLine(BaseModel):
@@ -69,8 +70,8 @@ class CartService:
         result = CartView(version=self.cart.version, budget=budget)
         if not quantities:
             return result
-        if any(type(q) is not int or q < 1 for q in quantities.values()):
-            raise HTTPException(422, "Quantity must be a positive integer")
+        if any(type(q) is not int or not 1 <= q <= MAX_QUANTITY for q in quantities.values()):
+            raise HTTPException(422, f"Quantity must be between 1 and {MAX_QUANTITY} per dish")
 
         dishes = self.db.scalars(
             select(Dish).where(Dish.id.in_(quantities)).order_by(Dish.id)
@@ -164,8 +165,8 @@ class CartService:
             raise HTTPException(422, "Quantity must be a positive integer")
         limit = self.cart.max_total
         if max_total is not None:
-            if type(max_total) is not int or max_total < 1:
-                raise HTTPException(422, "Budget must be a positive integer")
+            if type(max_total) is not int or not 1 <= max_total <= MAX_BUDGET:
+                raise HTTPException(422, f"Budget must be between 1 and {MAX_BUDGET}")
             limit = min(self.profile.budget, limit or self.profile.budget, max_total)
         proposed = self.quantities.copy()
         proposed[dish_id] = proposed.get(dish_id, 0) + quantity

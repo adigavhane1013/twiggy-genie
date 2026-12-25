@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .db import session
 from .models import Profile, User
+from .limits import MAX_BUDGET
 
 router = APIRouter(prefix="/api")
 DB = Annotated[Session, Depends(session)]
@@ -30,7 +31,7 @@ class Preferences(BaseModel):
     city: Literal["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"]
     diet: Literal["veg", "jain", "eggetarian", "nonveg"]
     allergens: list[Annotated[str, Field(min_length=1, max_length=60)]] = Field(max_length=40)
-    budget: int = Field(default=500, gt=0, strict=True)
+    budget: int = Field(default=500, gt=0, le=MAX_BUDGET, strict=True)
     address: str | None = Field(default=None, min_length=1, max_length=500)
 
     @field_validator("allergens")

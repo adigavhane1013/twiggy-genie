@@ -616,3 +616,54 @@ Live run reports (generated locally under `.local/evals/`):
 - `dialogues-v1-1798168700103344500.json`
 
 Full controlled test suite: 270 passed.
+
+## Public API protection
+
+The public evaluator endpoint remains unauthenticated and creates a
+fresh account, as required. The API and MCP request guard limits JSON
+request bodies to 64 KiB (including chunked uploads), emits no-store
+and browser security headers, and applies fixed-window request limits
+by trusted peer IP, globally for sensitive endpoints, and by verified
+account for chat. Excess requests return HTTP 429 with Retry-After.
+
+| Scope | Requests per 60 seconds |
+|---|---:|
+| Evaluator token creation | 60/IP, 180 global |
+| Signup | 12/IP, 60 global |
+| Login | 15/IP, 120 global |
+| Genie chat (streaming and JSON combined) | 30/account, 60/IP, 120 global |
+| MCP transport | 1,200/IP, 2,400 global |
+| Other commerce API requests | 600/IP |
+
+These are process-local abuse controls, not a distributed quota or a
+guarantee against denial of service. Use one worker for the initial
+deployment. Behind a proxy, trust forwarded client addresses only from
+the configured trusted proxy; the guard does not read forwarded headers
+itself. Keep limits enabled on public deployments. The isolated
+`python dev.py --test` launcher disables only rate counters for its bulk
+regression tests; focused guard tests explicitly enable them. Do not set
+`TWIGGY_RATE_LIMITS=off` on the public service.
+
+Budgets are bounded at ₹1,000,000, matching the existing preferences
+form; quantities at 10,000 portions per cart line, including accumulated
+adds and replacements. Actual cart totals still must satisfy the user's
+budget. The above-₹2,000 approval flow is unchanged. Invalid amounts
+are rejected instead of reaching an overflowing database write.
+
+### Interrupted chat turns
+
+Genie bounds MCP/model work to 90 seconds (the browser waits 120
+seconds; the database reservation has a three-minute crash-recovery
+lease). If processing times out or a tool result is uncertain, Genie
+returns a blocked result and instructs the user to check the cart and
+orders. It never automatically repeats a mutation. The web client
+refreshes cart and order history without resubmitting the chat.
+A failed turn invalidates its pending confirmation and selection
+state while retaining persisted dietary, allergy and budget restrictions.
+A new explicit preview is necessary before checkout. A timeout does
+not prove that an order was not placed: a committed operation may
+precede a lost network response. Independent MCP clients continue to
+use the same public bearer-token and confirmation contract.
+
+The deadline bounds network work, not database lock waits or cleanup
+after a database outage. Process crashes recover when the lease expires.

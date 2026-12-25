@@ -2,6 +2,7 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -18,6 +19,7 @@ from . import auth, cart_api, checkout, lifecycle, menu, order_memory, restauran
 from .cart import CartService, CartView
 from .db import engine
 from .delivery import destination
+from .models import GenieThread, Profile
 
 server = Server("twiggy")
 logger = logging.getLogger(__name__)
@@ -93,9 +95,23 @@ async def list_tools():
     ]
 
 
-def execute(name, args, owner):
+# Only Genie supplies a turn fence. Independent MCP clients are unaffected.
+MUTATIONS = frozenset({
+    "add_to_cart", "set_quantity", "replace_item", "remove_item", "repeat_to_cart",
+    "preview_order", "approve_amount", "place_order", "cancel_order",
+})
+
+
+def execute(name, args, owner, turn=None):
     # Session and transaction stay on the same worker thread.
     with Session(engine) as db:
+        if turn is not None and name in MUTATIONS:
+            # Same lock order as start/finish_turn; hold through the commerce commit.
+            db.get(Profile, owner, with_for_update=True)
+            row = db.get(GenieThread, owner, with_for_update=True)
+            if (row is None or row.turn_id != turn or not row.busy_until
+                    or row.busy_until <= datetime.now(timezone.utc)):
+                raise HTTPException(409, "Conversation changed. Check your cart and orders.")
         if name in ("search_restaurants", "get_menu"):
             user = auth.profile(owner, db)
             target = destination(db, owner, user)
@@ -151,8 +167,8 @@ async def call_tool(name, arguments):
         field = ".".join(map(str, issue["loc"])) or "arguments"
         return error(f"{field}: {issue['msg']}")
     try:
-        owner = server.request_context.request.state.owner
-        result = await run_in_threadpool(execute, name, args, owner)
+        state = server.request_context.request.state
+        result = await run_in_threadpool(execute, name, args, state.owner, state.turn)
         return result.model_dump(mode="json")
     except HTTPException as exc:
         return error(str(exc.detail))
@@ -180,6 +196,13 @@ class MCPTransport:
             return await response(scope, receive, send)
         try:
             request.state.owner = auth.current_id(await auth.bearer(request))
+            request.state.turn = None
+            header = request.headers.get("x-twiggy-turn")
+            if header is not None:
+                try:
+                    request.state.turn = UUID(header)
+                except ValueError:
+                    raise HTTPException(400, "Invalid conversation turn") from None
         except HTTPException as exc:
             response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code,
                                     headers=exc.headers)

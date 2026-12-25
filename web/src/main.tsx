@@ -424,6 +424,7 @@ function App() {
     refresh();
     const control = new AbortController();
     const timer = setTimeout(() => control.abort(), 120000);
+    let reconcile = false;
     try {
       const session = token ? account : await guest(p);
       if (!token) setAccount(session);
@@ -444,6 +445,7 @@ function App() {
           if (event === "done") {
             const result = data as Result;
             current.result = result;
+            reconcile = !!result.error_source;
             current.tools = result.trace;
             if (!current.text) current.text = result.message;
             updateTurn(result.turn_id);
@@ -460,11 +462,12 @@ function App() {
       current.failed = true;
       current.text = (e as Error).message + " Check your cart before retrying.";
       refresh();
-      reconnect((n) => n + 1);
+      reconcile = true;
     } finally {
       clearTimeout(timer);
       sending.current = false;
       setBusy(false);
+      if (reconcile) reconnect((n) => n + 1);
     }
   }
   function speak() {

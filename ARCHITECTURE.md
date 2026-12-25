@@ -286,3 +286,40 @@ cart edits, late exclusions, cancellation, and delivered-order memory
 using fresh accounts and persisted state assertions per turn. It halts
 on the first failure to avoid approving an unexpected cart. Its metrics
 are reported separately from the supplied intents.
+
+### Public request boundary
+
+`RequestGuard` is pure ASGI middleware: it bounds request body bytes
+before dispatch (including chunked bodies), applies bounded fixed-window
+rate counters, and adds no-store and browser security headers without
+buffering SSE responses. Account rate keys come from signature-validated
+JWTs; IP keys use the ASGI peer, not arbitrary forwarded headers. Counters
+are process-local, expire, and fail closed at capacity. The single-worker
+deployment is the supported initial operating model. Shared or edge
+rate limiting is required for stricter distributed quotas.
+
+`app.limits` defines budget and quantity caps shared by request schemas,
+Genie intent validation and the cart service. The cart checks the
+accumulated quantity under its existing transaction lock. No new
+database schema is required.
+
+### Turn deadlines and mutation fencing
+
+The Genie orchestrator applies a 90-second cancellation deadline
+around MCP discovery, model extraction and tool work. Each internal
+MCP request includes its reserved turn UUID as a fence, not as an
+authentication credential. Before a mutation the MCP worker locks
+the authenticated profile followed by the thread, checks the current
+turn and its unexpired lease, then performs the commerce operation
+in that same transaction. Reservation, safety persistence and cleanup
+use the same lock order. No database lock spans model/network I/O.
+An older turn cannot begin a mutation after a newer turn reserves
+the account, even if a delayed HTTP request arrives.
+
+Cleanup on failure/cancellation reads durable thread state, clears
+ephemeral decisions, revokes the outstanding checkout confirmation
+and releases the reservation. A stale cleanup cannot overwrite a
+newer turn. An already committed mutation is not rolled back or retried
+merely because its response was lost. The browser reconciles read-only
+cart/history state; users must initiate a fresh preview for checkout.
+The lease remains a fallback if cleanup cannot complete.

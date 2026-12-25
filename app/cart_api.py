@@ -7,10 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import DB, current_id
 from .cart import CartService, CartView
+from .limits import MAX_BUDGET, MAX_QUANTITY
 
 router = APIRouter(prefix="/api/cart", tags=["Cart"])
 DishID = Annotated[str, Field(pattern=r"^D[0-9]{4}$")]
-PositiveInt = Annotated[int, Field(strict=True, gt=0)]
+PositiveInt = Annotated[int, Field(strict=True, gt=0, le=MAX_QUANTITY)]
+Budget = Annotated[int, Field(strict=True, gt=0, le=MAX_BUDGET)]
 
 
 class AddItem(BaseModel):
@@ -19,7 +21,7 @@ class AddItem(BaseModel):
     )
     dish_id: DishID
     quantity: PositiveInt = 1
-    max_total: PositiveInt | None = Field(default=None, description="Optional lower cart budget")
+    max_total: Budget | None = Field(default=None, description="Optional lower cart budget")
     expected_version: int | None = Field(default=None, strict=True, ge=0)
 
 

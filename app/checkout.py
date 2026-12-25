@@ -13,6 +13,7 @@ from .cart import CartLine, CartService, CartView
 from .cart_api import MyCart
 from .delivery import Destination, destination
 from .models import Order, OrderConfirmation, OrderItem
+from .limits import MAX_BUDGET
 from .tracking import current_order
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
@@ -39,7 +40,7 @@ class Preview(Review):
 class AmountApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirmation_id: UUID
-    approved_total: int = Field(strict=True, gt=0)
+    approved_total: int = Field(strict=True, gt=0, le=MAX_BUDGET)
 
 
 class PlaceRequest(BaseModel):

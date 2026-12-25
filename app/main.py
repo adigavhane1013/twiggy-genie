@@ -12,11 +12,13 @@ from .genie.chat import router as genie_router
 from .genie.stream import router as stream_router
 from .mcp_server import MCPTransport, lifespan
 from .menu import router as menu_router
+from .protection import RequestGuard
 from .models import Dish, Restaurant
 from .restaurants import router as restaurants_router
 from .tracking import router as tracking_router
 
 app = FastAPI(title="Twiggy Commerce API", version="0.2.0", lifespan=lifespan)
+app.add_middleware(RequestGuard)
 app.include_router(router)
 app.include_router(genie_router)
 app.include_router(stream_router)

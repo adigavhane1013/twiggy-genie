@@ -38,7 +38,8 @@ def run(home: Path, test: bool):
         os.environ["JWT_SECRET"] = secrets.token_hex(32)
         subprocess.run([sys.executable, "-m", "app.seed"], cwd=ROOT, check=True)
         if test:
-            return subprocess.call([sys.executable, "-m", "pytest", "-q"], cwd=ROOT)
+            return subprocess.call([sys.executable, "-m", "pytest", "-q"], cwd=ROOT,
+                                   env={**os.environ, "TWIGGY_RATE_LIMITS": "off"})
         import uvicorn
         uvicorn.run("app.main:app", host="127.0.0.1", port=8000)
     finally:

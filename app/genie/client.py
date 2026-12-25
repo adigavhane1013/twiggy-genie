@@ -3,6 +3,7 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from time import perf_counter
+from uuid import UUID
 
 import httpx
 from mcp import ClientSession
@@ -99,7 +100,7 @@ class GenieClient:
 
 
 @asynccontextmanager
-async def connect(token: str):
+async def connect(token: str, *, turn_id: UUID | None = None):
     """Use the raw bearer token from verified request auth and a server-configured URL."""
     if not token or any(c.isspace() for c in token):
         raise ValueError("Expected one raw bearer token")
@@ -108,8 +109,11 @@ async def connect(token: str):
         url.scheme == "http" and url.host in {"localhost", "127.0.0.1", "::1"}
     ):
         raise ValueError("Remote MCP requires HTTPS")
+    headers = {"Authorization": f"Bearer {token}"}
+    if turn_id is not None:
+        headers["X-Twiggy-Turn"] = str(turn_id)
     async with httpx.AsyncClient(
-        headers={"Authorization": f"Bearer {token}"}, trust_env=False,
+        headers=headers, trust_env=False,
         follow_redirects=False, timeout=20,
     ) as http:
         async with streamable_http_client(str(url), http_client=http) as (read, write, _):
