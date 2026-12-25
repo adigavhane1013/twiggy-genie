@@ -157,7 +157,7 @@ The seed command creates missing tables and updates matching catalogue IDs from 
 
 The original [organizer archive](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) includes 120 restaurants, 3,000 dishes and 40 evaluation intents. The importer checks the archive digest, IDs and menu counts. The data contains 430 dishes with spice level 0, including D0013. We preserve these values even though the dataset README lists 1–5.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the module boundaries.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the module boundaries and [AUDIT.md](AUDIT.md) for requirement traceability and remaining submission checks.
 
 ## Connect to MCP
 
@@ -667,3 +667,43 @@ use the same public bearer-token and confirmation contract.
 
 The deadline bounds network work, not database lock waits or cleanup
 after a database outage. Process crashes recover when the lease expires.
+
+## Database connection reliability and production configuration
+
+Use a dedicated, **direct** PostgreSQL connection (the supplied session
+options need to be supported by the database endpoint). For hosted use,
+set TWIGGY_ENV=production, DATABASE_URL with sslmode=require or stronger
+(prefer verify-full with the appropriate CA), a private strong JWT_SECRET,
+GROQ_API_KEY, and TWIGGY_RATE_LIMITS=on. Use a stable signing secret across
+restarts. TWIGGY_MCP_URL must point to the trusted /mcp endpoint: loopback
+HTTP for a colocated service or HTTPS remotely. Production startup checks
+configuration presence, not provider credentials/quota or public ingress.
+The local dev.py launcher deliberately uses local mode and its own temporary
+or local PostgreSQL configuration.
+
+The default per-process pool allows 5 persistent + 5 overflow connections,
+with 5-second pool checkout and connect timeouts and 300-second recycling.
+Every new PostgreSQL connection sets a 30-second statement timeout, 5-second
+lock timeout, and 30-second idle-in-transaction timeout. Tune DB_* variables
+in .env.example against actual host limits. The pre-ping can replace a stale
+idle connection before use; it cannot safely replay a failed transaction.
+Use a single worker initially; the pool budget is per process, not global.
+These bounds apply at their respective stages, not as an absolute HTTP deadline.
+
+- GET /health/live: process-only liveness.
+- GET /health/ready: database-backed readiness; checks expected catalogue counts
+  and returns 503 if the expected counts are missing.
+- GET /health: existing catalogue diagnostics, unchanged on success.
+
+Database availability errors return a generic 503 for REST, without
+SQL parameters or connection details. Other database failures return a generic
+500. MCP preserves its tool-error contract. A failed response does not prove a
+write was rolled back; inspect cart and order history before making a new
+request. No commerce write is automatically retried. The order simulator
+continues attempting eligible transitions on later ticks after transient errors.
+
+Controlled regression suite after the database hardening: **315 passed**; frontend production build passed. See AUDIT.md for what has and has not been verified.
+
+For the initial deployment, run the idempotent seed command before service
+startup. It creates missing tables, not arbitrary schema migrations. Do not
+run destructive schema changes or test fixtures against the production database.

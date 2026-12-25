@@ -3,14 +3,26 @@ from collections.abc import Iterator
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, TimeoutError
+
+from .config import DatabaseConfig
 from sqlalchemy.orm import DeclarativeBase, Session
 
 load_dotenv()
-url = make_url(os.environ["DATABASE_URL"])
-if url.get_backend_name() != "postgresql":
-    raise ValueError("DATABASE_URL must point to PostgreSQL")
-engine = create_engine(url.set(drivername="postgresql+psycopg"), pool_pre_ping=True)
+config = DatabaseConfig.from_env(os.environ)
+engine = create_engine(config.url, **config.engine_options())
+
+
+def database_unavailable(exc):
+    """Classify expected connectivity, contention and deadline failures."""
+    if isinstance(exc, (InterfaceError, OperationalError, TimeoutError)):
+        return True
+    if isinstance(exc, DBAPIError):
+        state = getattr(exc.orig, "sqlstate", "") or ""
+        return exc.connection_invalidated or state.startswith("08") or state in {
+            "55P03", "57014", "53300", "57P01", "57P02", "57P03",
+        }
+    return False
 
 
 class Base(DeclarativeBase):

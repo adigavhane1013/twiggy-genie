@@ -36,6 +36,7 @@ def run(home: Path, test: bool):
             f"postgresql://twiggy:{password.read_text().strip()}@127.0.0.1:{port}/postgres"
         )
         os.environ["JWT_SECRET"] = secrets.token_hex(32)
+        os.environ["TWIGGY_ENV"] = "local"
         subprocess.run([sys.executable, "-m", "app.seed"], cwd=ROOT, check=True)
         if test:
             return subprocess.call([sys.executable, "-m", "pytest", "-q"], cwd=ROOT,

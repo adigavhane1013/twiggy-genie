@@ -323,3 +323,23 @@ newer turn. An already committed mutation is not rolled back or retried
 merely because its response was lost. The browser reconciles read-only
 cart/history state; users must initiate a fresh preview for checkout.
 The lease remains a fallback if cleanup cannot complete.
+
+### Database resource bounds and readiness
+
+The SQLAlchemy pool checks stale sockets on checkout, recycles connections
+and caps concurrent borrowed connections per process. PostgreSQL applies
+statement, lock and idle-transaction deadlines per connection; the driver
+connect and pool timeout separately bound connection acquisition. These do
+not make a whole HTTP request atomic across multiple statements. Existing
+commerce transaction boundaries, owner locks and confirmation IDs remain
+authoritative; no automatic transaction retries are added.
+
+In production mode, startup rejects missing or unsafe service configuration
+before serving requests. The startup order simulator catch-up also checks
+database connectivity/schema. The public readiness endpoint queries the
+catalogue; liveness does not use PostgreSQL. SQLAlchemy availability exceptions
+map to generic REST 503 responses, while MCP keeps its typed error result.
+Logs at these boundaries report exception types rather than SQL parameters.
+A transaction can commit before its response is lost, so users reconcile
+persisted state before repeating an action. The local test database remains
+isolated from the managed deployment.

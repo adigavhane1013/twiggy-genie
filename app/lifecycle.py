@@ -60,13 +60,17 @@ async def run_simulator(stop: asyncio.Event) -> None:
         except asyncio.TimeoutError:
             try:
                 await run_in_threadpool(advance_due_orders)
-            except SQLAlchemyError:
-                logger.exception("Order simulator database update failed. Retrying next tick.")
+            except SQLAlchemyError as exc:
+                logger.error("Order simulator database update failed (%s). Retrying next tick.",
+                             type(exc).__name__)
 
 
 @asynccontextmanager
 async def lifespan(app):
-    await run_in_threadpool(advance_due_orders)
+    try:
+        await run_in_threadpool(advance_due_orders)
+    except SQLAlchemyError:
+        raise RuntimeError("Database startup check failed; verify connectivity and run the seed step.") from None
     stop = asyncio.Event()
     worker = asyncio.create_task(run_simulator(stop))
     try:

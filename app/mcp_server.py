@@ -10,6 +10,7 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -17,6 +18,7 @@ from starlette.responses import JSONResponse
 
 from . import auth, cart_api, checkout, lifecycle, menu, order_memory, restaurants, tracking
 from .cart import CartService, CartView
+from .config import validate_production
 from .db import engine
 from .delivery import destination
 from .models import GenieThread, Profile
@@ -172,6 +174,9 @@ async def call_tool(name, arguments):
         return result.model_dump(mode="json")
     except HTTPException as exc:
         return error(str(exc.detail))
+    except SQLAlchemyError as exc:
+        logger.error("MCP database operation failed (%s)", type(exc).__name__)
+        return error("Commerce operation failed")
     except Exception:
         logger.exception("MCP commerce operation failed")
         return error("Commerce operation failed")
@@ -179,6 +184,7 @@ async def call_tool(name, arguments):
 
 @asynccontextmanager
 async def lifespan(app):
+    validate_production(os.environ)
     manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True)
     async with lifecycle.lifespan(app), manager.run():
         app.state.mcp = manager
