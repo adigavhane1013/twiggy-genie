@@ -59,13 +59,25 @@ an old confirmation after a dairy allergy declaration.
 - Full isolated PostgreSQL regression suite rerun on 27 December: 336 passed
   in 122.91 seconds; production frontend build and dependency check passed.
   Catalogue imported: 120 restaurants, 3,000 dishes, six cities.
-  These controlled tests are not a new live Groq benchmark.
+  Deployment configuration then added 16 controlled checks: **352 passed**
+  in 122.57 seconds; frontend build passed. Local hosted-process smoke on
+  port 8765 served index/assets, readiness, authentication and actual MCP
+  discovery (15 tools) and view_cart. Docker build and public HTTPS are not
+  yet verified. These controlled tests are not a new live Groq benchmark.
 - User's post-5.2 live Groq smoke: original cases 1, 3 and 11, 3/3 passed,
   zero detected violations, average 3 tool calls and 2,494 ms, estimated
   $0.00102078. This is a limited smoke run, not the 40-case benchmark.
 - Post-5.3 live Groq smoke (cases 1, 3, 11): 3/3 passed, zero detected
   violations, 3 mean tool calls, 3,583.3 ms mean latency and $0.00099018
   estimated cost. Hosted acceptance checks remain pending.
+
+## Managed database smoke (27 December)
+
+Neon Free PostgreSQL, Singapore, direct TLS connection. Dataset imported
+successfully; production-mode local FastAPI startup and /health/ready passed.
+Live cases 1, 3 and 11: 3/3 passed, zero detected violations, 3 mean tool
+calls, 6,309 ms mean latency and $0.00108546 estimated total cost. This
+verifies the database integration, not public HTTPS availability.
 
 ## Submission and engineering checks
 
@@ -76,9 +88,9 @@ an old confirmation after a dairy allergy declaration.
 - README.md and ARCHITECTURE.md contain run instructions, data provenance,
   tool/auth details, architecture, guardrail rationale and honest benchmarks.
 - Priority 5 hardens request limits, timeout recovery and database bounds.
-- Public deployment, persistent hosted database and HTTPS MCP Inspector
-  connection, same-origin routing of the built web app and API/MCP, full
-  hosted smoke checks, and availability through 31 January are not yet verified. These are submission blockers, not bonus work.
+- Public Render deployment, HTTPS MCP Inspector connection, hosted same-origin
+  routing of the compiled frontend and API/MCP, hosted smoke checks and
+  availability through 31 January are not yet verified. These are submission blockers, not bonus work.
 - Use a stable signing secret, private provider credentials, production mode,
   direct managed PostgreSQL and enabled rate limits. Do not expose real
   keys/tokens in the public repository.

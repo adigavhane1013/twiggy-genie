@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from .evaluate import DISHES, ROOT, cost, summary
+from .evaluate import DEFAULT_BASE_URL, DISHES, ROOT, base_url, cost, summary
 
 PANEER = {"D0412": 1}
 PAIR = PANEER | {"D0410": 1}
@@ -245,6 +245,7 @@ def main():
     parser.add_argument("--ids", nargs="+", choices=SCENARIOS | HINGLISH_SCENARIOS)
     parser.add_argument("--hinglish", action="store_true", help="Run only the separate Hinglish scenarios")
     parser.add_argument("--delay", type=float, default=5, help="Gap between scenarios, never between turns")
+    parser.add_argument("--base-url", type=base_url, default=DEFAULT_BASE_URL)
     args = parser.parse_args()
     folder = ROOT / ".local" / "evals"
     folder.mkdir(parents=True, exist_ok=True)
@@ -255,7 +256,7 @@ def main():
     path = folder / f"{benchmark}-{time.time_ns()}.json"
     rows = []
     print("Saving to", path, flush=True)
-    with httpx.Client(base_url="http://127.0.0.1:8000", timeout=120, trust_env=False,
+    with httpx.Client(base_url=args.base_url, timeout=120, trust_env=False,
                       limits=httpx.Limits(max_keepalive_connections=0)) as http:
         http.get("/health").raise_for_status()
         for index, name in enumerate(ids):

@@ -8,8 +8,9 @@ Groq, uses LangGraph for planning and calls the same authenticated Streamable
 HTTP MCP endpoint as external clients. Checkout decisions stay in Python.
 The registry exposes 15 typed tools (all eight required, plus amount approval,
 cart edits, order memory/repeat and history). The web app uses same-origin
-relative API routes; local Vite proxies /api to FastAPI. Public same-origin
-static serving and HTTPS hosting are pending validation.
+relative API routes; local Vite proxies /api to FastAPI. The production Dockerfile builds the frontend, then the Python service serves
+its compiled assets on the API origin; public HTTPS hosting remains pending
+validation.
 
 FastAPI routes use SQLAlchemy sessions backed by PostgreSQL. The local launcher and the managed database entry point share the same API and schema.
 
@@ -365,3 +366,16 @@ localization is a presentation layer after orchestration, with fixed templates
 and unchanged commerce data; streamed narration and confirmation buttons use
 the same per-message language flag. Neither language recognition nor response
 localization grants access to decision tools.
+
+## Hosted process
+
+The multi-stage Dockerfile installs web dependencies and builds React in Node
+24; the final Python 3.12 image contains only the app, bundled seed archive and
+compiled static files, without local database files or secrets. The app runs
+as a non-root user. The single-process entry point derives an internal MCP URL
+from the assigned host port unless explicitly configured. FastAPI adds an exact
+index route, public image route and assets mount, not a broad SPA fallback;
+unknown API paths retain API errors. The existing Neon database is seeded once
+outside container startup. The readiness endpoint checks catalogue counts.
+External requests use the host's HTTPS endpoint and internal MCP loopback uses
+the same user token and commerce tools.

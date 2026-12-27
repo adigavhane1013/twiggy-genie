@@ -2,7 +2,7 @@
 
 An MCP-enabled food ordering assistant built for **India AI Open — AI Engineer Build**. Search, build a cart, review the exact total and confirm a simulated order using English or Hinglish. The web agent and external MCP clients share the same authenticated commerce tools.
 
-**336 controlled tests passed** · **34/40 original intents (85%)** · **6/6 English dialogues** · **4/4 Hinglish dialogues** · **0 detected constraint violations in the recorded live benchmarks**
+**352 controlled tests passed** · **34/40 original intents (85%)** · **6/6 English dialogues** · **4/4 Hinglish dialogues** · **0 detected constraint violations in the recorded live benchmarks**
 
 > All orders are simulated. Catalogue allergen labels are not independent ingredient or cross-contact verification. The public deployment is pending; the results below are local measurements.
 
@@ -185,7 +185,7 @@ python -m app.genie.evaluate_dialogues --delay 10
 python -m app.genie.evaluate_dialogues --hinglish --delay 5
 ```
 
-Optional smoke: `python -m app.genie.evaluate --ids 1 3 11 --delay 5`. The original runner supports `--resume <v2 report path>` for pending/rate-limited cases. Reports are saved in ignored `.local/evals/`. These CLI entry points currently target the local API. A live Groq key is required, and provider rate limits can affect results.
+Optional smoke: `python -m app.genie.evaluate --ids 1 3 11 --delay 5`. The original runner supports `--resume <v2 report path>` for pending/rate-limited cases. Reports are saved in ignored `.local/evals/`. These CLI entry points default to the local API; use `--base-url https://YOUR-SERVICE.onrender.com` for a hosted smoke test. A live Groq key is required, and provider rate limits can affect results.
 
 ### Recorded live results
 
@@ -216,6 +216,8 @@ Source report filenames (locally generated):
 
 Post-database-readiness smoke (cases 1, 3, 11): 3/3 passed, zero detected violations, 3 mean tools, 3,583.3 ms mean latency, $0.00099018 estimated total. This is a limited smoke, not a new full benchmark.
 
+Neon managed PostgreSQL smoke (27 December, production configuration, cases 1, 3, 11): 3/3 passed, zero detected violations, 3 mean tools, 6,309 ms mean latency, $0.00108546 estimated total. Report: `run-1798377238861818200.json`. The API ran locally against Neon; public HTTPS was not measured.
+
 ### Automated regression tests
 
 ```powershell
@@ -225,13 +227,39 @@ npm ci
 npm run build
 ```
 
-Latest full local rerun: **336 passed**, temporary PostgreSQL imported 120 restaurants and 3,000 dishes; frontend production build and Python dependency check passed. The tests use isolated PostgreSQL, real loopback MCP HTTP and controlled model extractions. Do not run these test fixtures on the hosted database.
+Latest full local rerun: **352 passed** (336 application tests + 16 hosting/evaluation URL checks), temporary PostgreSQL imported 120 restaurants and 3,000 dishes; frontend production build and Python dependency check passed. The tests use isolated PostgreSQL, real loopback MCP HTTP and controlled model extractions. Do not run these test fixtures on the hosted database.
 
-## Deployment readiness
+## Deployment: Neon + Render
 
-Public hosting has not yet been verified. The production configuration supports managed PostgreSQL with SSL and a private stable JWT signing secret, a private Groq key, `TWIGGY_ENV=production` and `TWIGGY_RATE_LIMITS=on`. Set `TWIGGY_MCP_URL` to the trusted colocated loopback HTTP endpoint or remote HTTPS endpoint. Use one worker initially and tune DB pool bounds from `.env.example`. The idempotent seed command is `python -m app.seed`; it creates missing tables and refreshes catalogue rows, not arbitrary database migrations.
+The managed Neon database has been seeded and tested locally in production mode. Public Render deployment is still pending verification. The local production frontend build and assigned-port process smoke (index, assets, readiness, authentication and 15-tool MCP discovery) passed; the Docker image has not yet been built on Render.
 
-For a managed local service with configured `.env`, start `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` after seeding. Production deployment still requires a host-specific build/start configuration, serving the compiled `web/dist` at the root while preserving `/api` and `/mcp`, and HTTPS acceptance checks. See [AUDIT.md](AUDIT.md).
+1. Create a Free Neon PostgreSQL project in Singapore. Use a **direct** connection string (disable Neon connection pooling; no `-pooler` in the host). The app sets PostgreSQL statement, lock and idle-transaction timeouts at connection startup; pooler mode can reject these parameters.
+2. Set `DATABASE_URL`, `JWT_SECRET`, `GROQ_API_KEY` privately in the root .env file, with `TWIGGY_ENV=production` and `TWIGGY_RATE_LIMITS=on`. Generate a stable random secret using `python -c "import secrets; print(secrets.token_hex(32))"`. Never commit credentials. From the project root run `python -m app.seed` once against the managed database before starting the service. It creates missing tables and refreshes catalogue rows, not arbitrary schema migrations.
+3. In [Render](https://render.com/), create a single **Free Web Service** from the GitHub repository and main branch. Select Docker runtime, Singapore region, root directory empty (repo root), Dockerfile path `./Dockerfile`, and health check path `/health/ready`. The Dockerfile builds React with Node 24, then runs FastAPI with Python 3.12 as a non-root user.
+4. Set these Render environment variables privately:
+
+| Key | Value |
+|---|---|
+| DATABASE_URL | Direct Neon PostgreSQL URL, SSL enabled |
+| JWT_SECRET | Stable random secret (keep private) |
+| GROQ_API_KEY | Private provider key |
+| GROQ_MODEL | openai/gpt-oss-20b |
+| TWIGGY_ENV | production |
+| TWIGGY_RATE_LIMITS | on |
+
+Leave `TWIGGY_MCP_URL` unset on Render. The `python -m app.serve` entry point derives it from the assigned `PORT` (default 10000), binds 0.0.0.0 and runs one worker. If supplying a custom MCP URL, use only the trusted colocated loopback or remote HTTPS endpoint. Do not set the local port 8000 on Render unless it is also the assigned service port.
+
+The service serves the built React frontend at `/`, hashed assets at `/assets`, and the catalogue images at the root. API, SSE and MCP routes retain their existing paths. No separate frontend host or CORS proxy is required. The database is external and survives container restarts.
+
+After deployment, open the HTTPS URL, check `/health/ready` and `/health`, obtain a fresh test token and connect Inspector to `https://YOUR-SERVICE.onrender.com/mcp`. Verify the chat, cart preview, explicit yes, guardrails and live tracking. Run:
+
+```powershell
+python -m app.genie.evaluate --base-url https://YOUR-SERVICE.onrender.com --ids 1 3 11 --delay 5
+```
+
+Hosted benchmarks should be reported separately from local results. Render Free can suspend after inactivity and Neon Free has compute and storage limits; cold starts and provider quotas can affect tests. No uninterrupted uptime guarantee is claimed. Do not run destructive test fixtures against the hosted database.
+
+For local managed-DB testing, the original Uvicorn command still works. To test the single-origin production entry point, build the frontend first (`npm run build` inside web), then from the root set `$env:PORT="8000"` in PowerShell and run `python -m app.serve`. Ensure the .env MCP URL is either unset or uses that same port.
 
 ## Data and assets
 

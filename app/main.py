@@ -21,6 +21,7 @@ from .protection import RequestGuard
 from .models import Dish, Restaurant
 from .restaurants import router as restaurants_router
 from .tracking import router as tracking_router
+from .web_app import mount_web
 
 logger = logging.getLogger(__name__)
 
@@ -78,3 +79,7 @@ def ready(db: DB):
     return JSONResponse({"status": "ready" if ready else "not_ready"},
                         status_code=200 if ready else 503,
                         headers={"Cache-Control": "no-store"})
+
+
+# Static routes are added after the API and MCP routes; no catch-all SPA rewrite.
+mount_web(app)

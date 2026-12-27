@@ -10,6 +10,23 @@ from zipfile import ZipFile
 
 import httpx
 
+DEFAULT_BASE_URL = "http://127.0.0.1:8000"
+
+
+def base_url(value):
+    """Only use HTTPS remotely; never embed credentials or non-root paths."""
+    try:
+        url = httpx.URL(value)
+        if (not url.host or url.username or url.password or url.query or url.fragment
+                or url.path not in ("", "/")
+                or not (url.scheme == "https" or (url.scheme == "http"
+                        and url.host in {"127.0.0.1", "localhost", "::1"}))):
+            raise ValueError
+        return str(url).rstrip("/")
+    except (httpx.InvalidURL, ValueError):
+        raise argparse.ArgumentTypeError("Use an HTTPS API origin or loopback HTTP") from None
+
+
 ROOT = Path(__file__).resolve().parents[2]
 with ZipFile(ROOT / "data/twiggy_genie_v1.zip") as archive:
     def read(name):
@@ -292,6 +309,7 @@ def main():
     group.add_argument("--ids", nargs="+", type=int, choices=range(1, 41))
     group.add_argument("--resume", type=Path, help="Continue an evaluation after Groq HTTP 429")
     parser.add_argument("--delay", type=float, default=3)
+    parser.add_argument("--base-url", type=base_url, default=DEFAULT_BASE_URL)
     args = parser.parse_args()
     cases = {c["id"]: c for c in CASES}
     target, current, history = sorted(set(args.ids or cases)), {}, []
@@ -311,12 +329,12 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"run-{time.time_ns()}.json"
     print("Saving to", path, flush=True)
-    with httpx.Client(base_url="http://127.0.0.1:8000", timeout=120, trust_env=False,
+    with httpx.Client(base_url=args.base_url, timeout=120, trust_env=False,
                       limits=httpx.Limits(max_keepalive_connections=0)) as http:
         try:
             http.get("/health").raise_for_status()
         except httpx.HTTPError:
-            raise SystemExit("Start the backend with python dev.py first.") from None
+            raise SystemExit("API unavailable; check the base URL and service health.") from None
         for index, number in enumerate(queue):
             if index:
                 time.sleep(max(args.delay, 0))
