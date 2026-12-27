@@ -2,6 +2,15 @@
 
 ## Current request flow
 
+The React/TypeScript Vite frontend sends authenticated requests to FastAPI
+and consumes SSE chat and order events. Genie extracts typed intent with
+Groq, uses LangGraph for planning and calls the same authenticated Streamable
+HTTP MCP endpoint as external clients. Checkout decisions stay in Python.
+The registry exposes 15 typed tools (all eight required, plus amount approval,
+cart edits, order memory/repeat and history). The web app uses same-origin
+relative API routes; local Vite proxies /api to FastAPI. Public same-origin
+static serving and HTTPS hosting are pending validation.
+
 FastAPI routes use SQLAlchemy sessions backed by PostgreSQL. The local launcher and the managed database entry point share the same API and schema.
 
 | Module | Responsibility |

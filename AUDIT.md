@@ -1,7 +1,7 @@
 # Hackathon requirements audit
 
 Reviewed against the supplied Twiggy Genie final-round brief on 25 December
-2026. "Implemented" means the feature exists in the local code and has
+2026; updated after the 27 December pre-deployment verification. "Implemented" means the feature exists in the local code and has
 controlled test or recorded manual evidence. It does not mean the hosted
 service has passed acceptance testing.
 
@@ -14,7 +14,7 @@ service has passed acceptance testing.
 | M3 — Remote MCP | `app/mcp_server.py`, `test_mcp.py`, `test_checkout.py`. Real loopback Streamable HTTP client and previously demonstrated Inspector connection. Required eight tools present, typed inputs and outputs, bearer authentication. Unexpired, single-use preview with exact state validation. | Local verification complete; public HTTPS test pending |
 | M4 — Genie | `app/genie/intent.py`, `planner.py`, `conversation.py`, `chat.py`, `client.py`, `web/src/main.tsx`; multi-turn quantity and swap, clarification, preview, explicit yes. Tested with MCP and live Groq. | Implemented |
 | M5 — Guardrails | `app/diet.py`, `cart.py`, `checkout.py`, `genie/restrictions.py`, `test_injected_catalogue.py`, checkout and conversation tests. Shared backend checks, server-owned confirmation and amount approval, data descriptions excluded, chat exclusions preserved. | Implemented and tested; hidden tests not yet run |
-| M6 — Evals | `app/genie/evaluate.py` and `evaluate_dialogues.py`, README live results v2; 40 original intents, plus separate six confirmed multi-turn scenarios. Reproducible commands and metrics. | Implemented; final deployed benchmark pending |
+| M6 — Evals | `app/genie/evaluate.py` and `evaluate_dialogues.py`, README recorded live results; 40 original intents, six English dialogues and four Hinglish dialogues. Reproducible commands and metrics. | Implemented; final deployed benchmark pending |
 
 The original 40-intent live run produced 34 passes, 4 strict failures,
 2 unverified cases, zero detected violations, 4.22 mean tools, 2,603.1 ms mean
@@ -41,23 +41,38 @@ record was modified to obtain a passing result.
 | G2 — Preference memory | `order_memory.py`, `test_order_memory.py`, manual usual/last-order and live repeat-delivery dialogue. Current catalogue and restrictions rechecked before a fresh preview. | Implemented |
 | G3 — Live order tracking | `genie/stream.py`, lifecycle and SSE tests; status updates shown in chat. | Implemented |
 
+## Bonus — Hinglish
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Hinglish ordering | `app/genie/hinglish.py`, restrictions and conversation handlers, `tests/test_hinglish.py`, web localization, separate live benchmark. | Locally verified |
+
+The live Hinglish report passed 4/4 scenarios and 18/18 turns with zero
+detected violations, 9.75 mean MCP calls, 4,401.8 ms mean summed chat latency
+and $0.00137969 estimated LLM cost. The report is separate from the original
+40 intents and six English dialogues. Manual web tests verified ordering,
+quantity changes, milder replacement, confirmation, tracking and blocking
+an old confirmation after a dairy allergy declaration.
+
 ## Latest controlled verification
 
-- Full isolated PostgreSQL regression suite: 315 passed (293 previous tests
-  plus 22 database/readiness checks); production frontend build passed.
+- Full isolated PostgreSQL regression suite rerun on 27 December: 336 passed
+  in 122.91 seconds; production frontend build and dependency check passed.
+  Catalogue imported: 120 restaurants, 3,000 dishes, six cities.
+  These controlled tests are not a new live Groq benchmark.
 - User's post-5.2 live Groq smoke: original cases 1, 3 and 11, 3/3 passed,
   zero detected violations, average 3 tool calls and 2,494 ms, estimated
   $0.00102078. This is a limited smoke run, not the 40-case benchmark.
-- Priority 5.3 live smoke and hosted acceptance checks remain pending.
+- Post-5.3 live Groq smoke (cases 1, 3, 11): 3/3 passed, zero detected
+  violations, 3 mean tool calls, 3,583.3 ms mean latency and $0.00099018
+  estimated cost. Hosted acceptance checks remain pending.
 
 ## Submission and engineering checks
 
-- GitHub repository visibility verified as public via GitHub metadata.
-  Production-readiness branch is pushed; integrate the final patch into
-  main after local verification. GitHub repository search returned this repo
-  with the creation-date filter at/after 20 December 2026 18:30 UTC
-  (21 December 00:00 IST) and did not return it with the before-cutoff filter.
-  This verifies the cutoff, not the exact creation time.
+- GitHub repository verified public; creation time 21 December 2026,
+  09:05:44 UTC (14:35:44 IST), after the required cutoff. Main at commit
+  `a6a34d6` contains the Hinglish implementation. The current tracked tree
+  contains no private .env file; the public template has blank key fields.
 - README.md and ARCHITECTURE.md contain run instructions, data provenance,
   tool/auth details, architecture, guardrail rationale and honest benchmarks.
 - Priority 5 hardens request limits, timeout recovery and database bounds.
@@ -86,4 +101,6 @@ record was modified to obtain a passing result.
 - A timeout cannot guarantee rollback after a lost commit response. The
   agent refuses automatic write retries and asks the user to reconcile state.
 
-No bonus feature or deployment was started as part of this audit.
+Hinglish is complete locally; public deployment and hosted smoke checks remain
+pending. Full speech-in/speech-out, group orders and weather/time suggestions
+are not claimed as completed bonuses.
