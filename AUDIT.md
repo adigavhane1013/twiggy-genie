@@ -1,9 +1,9 @@
 # Hackathon requirements audit
 
 Reviewed against the supplied Twiggy Genie final-round brief on 25 December
-2026; updated after the 27 December pre-deployment verification. "Implemented" means the feature exists in the local code and has
-controlled test or recorded manual evidence. It does not mean the hosted
-service has passed acceptance testing.
+2026; updated after the 27 December public deployment acceptance smoke.
+"Implemented" means the feature exists in the code and has controlled test
+or recorded manual evidence. Hosted checks are limited to the evidence below.
 
 ## Mandatory
 
@@ -11,10 +11,10 @@ service has passed acceptance testing.
 |---|---|---|
 | M1 — Auth and profile | `app/auth.py`, `app/models.py`, `web/src/account.tsx`; `tests/test_api.py`, `test_cart.py`, `test_checkout.py`: signup/login, Argon2, expiring JWT, address/diet/allergen/budget fields, fresh evaluator accounts and owner checks. | Implemented |
 | M2 — Commerce | `app/restaurants.py`, `menu.py`, `delivery.py`, `cart.py`, `checkout.py`, `lifecycle.py`, `tracking.py`; catalogue, filters, distance-based ETA, closed restaurant and lifecycle tests. | Implemented |
-| M3 — Remote MCP | `app/mcp_server.py`, `test_mcp.py`, `test_checkout.py`. Real loopback Streamable HTTP client and previously demonstrated Inspector connection. Required eight tools present, typed inputs and outputs, bearer authentication. Unexpired, single-use preview with exact state validation. | Local verification complete; public HTTPS test pending |
+| M3 — Remote MCP | `app/mcp_server.py`, `test_mcp.py`, `test_checkout.py`. Real loopback Streamable HTTP client and previously demonstrated Inspector connection. Required eight tools present, typed inputs and outputs, bearer authentication. Unexpired, single-use preview with exact state validation. | Public HTTPS Inspector verified (15 tools and checkout) |
 | M4 — Genie | `app/genie/intent.py`, `planner.py`, `conversation.py`, `chat.py`, `client.py`, `web/src/main.tsx`; multi-turn quantity and swap, clarification, preview, explicit yes. Tested with MCP and live Groq. | Implemented |
 | M5 — Guardrails | `app/diet.py`, `cart.py`, `checkout.py`, `genie/restrictions.py`, `test_injected_catalogue.py`, checkout and conversation tests. Shared backend checks, server-owned confirmation and amount approval, data descriptions excluded, chat exclusions preserved. | Implemented and tested; hidden tests not yet run |
-| M6 — Evals | `app/genie/evaluate.py` and `evaluate_dialogues.py`, README recorded live results; 40 original intents, six English dialogues and four Hinglish dialogues. Reproducible commands and metrics. | Implemented; final deployed benchmark pending |
+| M6 — Evals | `app/genie/evaluate.py` and `evaluate_dialogues.py`, README recorded live results; 40 original intents, six English dialogues and four Hinglish dialogues. Reproducible commands and metrics. | Implemented; hosted three-case smoke passed, full benchmark local |
 
 The original 40-intent live run produced 34 passes, 4 strict failures,
 2 unverified cases, zero detected violations, 4.22 mean tools, 2,603.1 ms mean
@@ -62,14 +62,14 @@ an old confirmation after a dairy allergy declaration.
   Deployment configuration then added 16 controlled checks: **352 passed**
   in 122.57 seconds; frontend build passed. Local hosted-process smoke on
   port 8765 served index/assets, readiness, authentication and actual MCP
-  discovery (15 tools) and view_cart. Docker build and public HTTPS are not
-  yet verified. These controlled tests are not a new live Groq benchmark.
+  discovery (15 tools) and view_cart. These controlled tests are not a new
+  live Groq benchmark. Public deployment checks are recorded separately below.
 - User's post-5.2 live Groq smoke: original cases 1, 3 and 11, 3/3 passed,
   zero detected violations, average 3 tool calls and 2,494 ms, estimated
   $0.00102078. This is a limited smoke run, not the 40-case benchmark.
 - Post-5.3 live Groq smoke (cases 1, 3, 11): 3/3 passed, zero detected
   violations, 3 mean tool calls, 3,583.3 ms mean latency and $0.00099018
-  estimated cost. Hosted acceptance checks remain pending.
+  estimated cost. This is a local smoke.
 
 ## Managed database smoke (27 December)
 
@@ -79,18 +79,38 @@ Live cases 1, 3 and 11: 3/3 passed, zero detected violations, 3 mean tool
 calls, 6,309 ms mean latency and $0.00108546 estimated total cost. This
 verifies the database integration, not public HTTPS availability.
 
+## Public hosted acceptance smoke (27 December)
+
+- Live web app: [https://twiggy-genie-3wd7.onrender.com/](https://twiggy-genie-3wd7.onrender.com/).
+- MCP: `https://twiggy-genie-3wd7.onrender.com/mcp`; Streamable HTTP, bearer authentication.
+- Public `/health/ready` returned ready and `/health` returned 120
+  restaurants, 3,000 dishes and six cities.
+- The public UI generated a ₹114 Pav Bhaji preview with 24-minute ETA,
+  listed allergens gluten/dairy, and eight visible MCP calls.
+- Hosted cases 1, 3 and 11: 3/3 passed, zero detected constraint
+  violations, 3 mean MCP calls, 4,155.3 ms mean latency, $0.00109338
+  estimated cost. Report: `run-1798380757983666500.json`.
+- Public MCP Inspector connected and discovered all 15 tools; search,
+  menu, cart addition, budget enforcement, preview, invalid confirmation
+  rejection, order placement, tracking to DELIVERED, late cancellation
+  rejection and consumed confirmation rejection passed.
+- No new full 40-case hosted benchmark or continuous uptime guarantee
+  is claimed. Hidden tests remain external. Hosted UI checkout was not
+  independently verified in this smoke; direct MCP checkout passed.
+
 ## Submission and engineering checks
 
 - GitHub repository verified public; creation time 21 December 2026,
-  09:05:44 UTC (14:35:44 IST), after the required cutoff. Main at commit
-  `a6a34d6` contains the Hinglish implementation. The current tracked tree
+  09:05:44 UTC (14:35:44 IST), after the required cutoff. Deployment code at commit
+  `b743d6a` includes Hinglish and Docker hosting. The current tracked tree
   contains no private .env file; the public template has blank key fields.
 - README.md and ARCHITECTURE.md contain run instructions, data provenance,
   tool/auth details, architecture, guardrail rationale and honest benchmarks.
 - Priority 5 hardens request limits, timeout recovery and database bounds.
-- Public Render deployment, HTTPS MCP Inspector connection, hosted same-origin
-  routing of the compiled frontend and API/MCP, hosted smoke checks and
-  availability through 31 January are not yet verified. These are submission blockers, not bonus work.
+- Render deployment, public HTTPS MCP Inspector and hosted frontend/API
+  smoke checks passed. Availability through 31 January remains an operating
+  requirement, not a completed test: Render Free can suspend on idle and
+  database/model quotas and cold starts may affect service.
 - Use a stable signing secret, private provider credentials, production mode,
   direct managed PostgreSQL and enabled rate limits. Do not expose real
   keys/tokens in the public repository.
@@ -113,6 +133,6 @@ verifies the database integration, not public HTTPS availability.
 - A timeout cannot guarantee rollback after a lost commit response. The
   agent refuses automatic write retries and asks the user to reconcile state.
 
-Hinglish is complete locally; public deployment and hosted smoke checks remain
-pending. Full speech-in/speech-out, group orders and weather/time suggestions
+Hinglish was verified locally and is included in the deployed code. Full
+speech-in/speech-out, group orders and weather/time suggestions
 are not claimed as completed bonuses.

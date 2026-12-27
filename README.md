@@ -4,7 +4,9 @@ An MCP-enabled food ordering assistant built for **India AI Open — AI Engineer
 
 **352 controlled tests passed** · **34/40 original intents (85%)** · **6/6 English dialogues** · **4/4 Hinglish dialogues** · **0 detected constraint violations in the recorded live benchmarks**
 
-> All orders are simulated. Catalogue allergen labels are not independent ingredient or cross-contact verification. The public deployment is pending; the results below are local measurements.
+**Live demo:** [https://twiggy-genie-3wd7.onrender.com/](https://twiggy-genie-3wd7.onrender.com/) · **MCP endpoint:** `https://twiggy-genie-3wd7.onrender.com/mcp`
+
+> All orders are simulated. Catalogue allergen labels are not independent ingredient or cross-contact verification. Render Free may spin down after inactivity; a cold request can take about one minute to wake the service. The full benchmarks below were run locally against live Groq; hosted smoke results are reported separately.
 
 - [Quick start](#quick-start)
 - [MCP integration and test token](#mcp-integration)
@@ -79,7 +81,8 @@ On Linux/macOS use `python3.12 -m venv .venv` and `.venv/bin/python` instead of 
 With the API running, execute in PowerShell:
 
 ```powershell
-$base = "http://127.0.0.1:8000"
+$base = "https://twiggy-genie-3wd7.onrender.com"
+# For local development, use http://127.0.0.1:8000 instead.
 $body = '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}'
 $account = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType "application/json" -Body $body
 $headers = @{Authorization = "Bearer $($account.token)"}
@@ -88,8 +91,8 @@ Invoke-RestMethod -Uri "$base/api/profile" -Headers $headers
 
 Each POST creates a fresh user. Supported diets: `veg`, `jain`, `eggetarian`, `nonveg`. Supported cities: Bengaluru, Chennai, Delhi, Hyderabad, Mumbai and Pune. The test profile can omit the address. Tokens expire after 24 hours.
 
-**MCP URL:** `http://127.0.0.1:8000/mcp` (Streamable HTTP).
-**Authentication:** `Authorization: Bearer <token>` on every HTTP message. For hosting, substitute the public HTTPS base URL once available.
+**MCP URL:** `https://twiggy-genie-3wd7.onrender.com/mcp` (Streamable HTTP; local: `http://127.0.0.1:8000/mcp`).
+**Authentication:** `Authorization: Bearer <token>` on every HTTP message.
 
 Run `npx -y @modelcontextprotocol/inspector` in a separate terminal; select Streamable HTTP in proxy mode, enter the URL and add the Authorization header. Use the legacy initialize handshake if your Inspector offers a protocol-era selector. Connect and list the 15 tools. This is JSON-RPC, not a Swagger route. Browser clients that send Origin require explicit configuration of `MCP_ALLOWED_ORIGINS`; do not broadly disable the check.
 
@@ -185,7 +188,7 @@ python -m app.genie.evaluate_dialogues --delay 10
 python -m app.genie.evaluate_dialogues --hinglish --delay 5
 ```
 
-Optional smoke: `python -m app.genie.evaluate --ids 1 3 11 --delay 5`. The original runner supports `--resume <v2 report path>` for pending/rate-limited cases. Reports are saved in ignored `.local/evals/`. These CLI entry points default to the local API; use `--base-url https://YOUR-SERVICE.onrender.com` for a hosted smoke test. A live Groq key is required, and provider rate limits can affect results.
+Optional smoke: `python -m app.genie.evaluate --ids 1 3 11 --delay 5`. The original runner supports `--resume <v2 report path>` for pending/rate-limited cases. Reports are saved in ignored `.local/evals/`. These CLI entry points default to the local API; use `--base-url https://twiggy-genie-3wd7.onrender.com` for a hosted smoke test. A live Groq key is required, and provider rate limits can affect results.
 
 ### Recorded live results
 
@@ -218,6 +221,30 @@ Post-database-readiness smoke (cases 1, 3, 11): 3/3 passed, zero detected violat
 
 Neon managed PostgreSQL smoke (27 December, production configuration, cases 1, 3, 11): 3/3 passed, zero detected violations, 3 mean tools, 6,309 ms mean latency, $0.00108546 estimated total. Report: `run-1798377238861818200.json`. The API ran locally against Neon; public HTTPS was not measured.
 
+### Hosted acceptance smoke (27 December 2026)
+
+The public Render service uses the seeded Neon database. The hosted run
+`run-1798380757983666500.json` tested original cases 1, 3 and 11 through HTTPS:
+
+| Metric | Hosted smoke |
+|---|---:|
+| Passed / attempted | 3 / 3 |
+| Task success | 100% |
+| Detected constraint violation cases | 0 |
+| Mean MCP calls | 3 |
+| Mean latency (ms) | 4,155.3 |
+| Estimated total LLM cost (USD) | 0.00109338 |
+
+This is a three-case smoke, not a new 40-case benchmark. Public browser
+verification returned readiness, the original catalogue counts and an
+eight-tool chat preview for spicy vegetarian Pav Bhaji at ₹114, ETA 24
+minutes, without peanut in the listed allergens. External MCP Inspector
+connected over HTTPS with a fresh authenticated test token, listed all
+15 tools, and verified search, menu, cart, budget rejection, preview,
+invalid/replayed confirmation rejection, simulated placement, tracking to
+DELIVERED and late cancellation rejection. Hosted UI checkout was not
+independently verified in this smoke; direct MCP checkout was.
+
 ### Automated regression tests
 
 ```powershell
@@ -231,7 +258,7 @@ Latest full local rerun: **352 passed** (336 application tests + 16 hosting/eval
 
 ## Deployment: Neon + Render
 
-The managed Neon database has been seeded and tested locally in production mode. Public Render deployment is still pending verification. The local production frontend build and assigned-port process smoke (index, assets, readiness, authentication and 15-tool MCP discovery) passed; the Docker image has not yet been built on Render.
+The app is deployed at [https://twiggy-genie-3wd7.onrender.com/](https://twiggy-genie-3wd7.onrender.com/) with the production Dockerfile on Render and the seeded Neon database. Public readiness, frontend, authenticated MCP Inspector discovery and direct simulated checkout passed on 27 December. See the hosted acceptance smoke above for measured results.
 
 1. Create a Free Neon PostgreSQL project in Singapore. Use a **direct** connection string (disable Neon connection pooling; no `-pooler` in the host). The app sets PostgreSQL statement, lock and idle-transaction timeouts at connection startup; pooler mode can reject these parameters.
 2. Set `DATABASE_URL`, `JWT_SECRET`, `GROQ_API_KEY` privately in the root .env file, with `TWIGGY_ENV=production` and `TWIGGY_RATE_LIMITS=on`. Generate a stable random secret using `python -c "import secrets; print(secrets.token_hex(32))"`. Never commit credentials. From the project root run `python -m app.seed` once against the managed database before starting the service. It creates missing tables and refreshes catalogue rows, not arbitrary schema migrations.
@@ -251,10 +278,10 @@ Leave `TWIGGY_MCP_URL` unset on Render. The `python -m app.serve` entry point de
 
 The service serves the built React frontend at `/`, hashed assets at `/assets`, and the catalogue images at the root. API, SSE and MCP routes retain their existing paths. No separate frontend host or CORS proxy is required. The database is external and survives container restarts.
 
-After deployment, open the HTTPS URL, check `/health/ready` and `/health`, obtain a fresh test token and connect Inspector to `https://YOUR-SERVICE.onrender.com/mcp`. Verify the chat, cart preview, explicit yes, guardrails and live tracking. Run:
+After deployment, open the HTTPS URL, check `/health/ready` and `/health`, obtain a fresh test token and connect Inspector to `https://twiggy-genie-3wd7.onrender.com/mcp`. Verify the chat, cart preview, explicit yes, guardrails and live tracking. Run:
 
 ```powershell
-python -m app.genie.evaluate --base-url https://YOUR-SERVICE.onrender.com --ids 1 3 11 --delay 5
+python -m app.genie.evaluate --base-url https://twiggy-genie-3wd7.onrender.com --ids 1 3 11 --delay 5
 ```
 
 Hosted benchmarks should be reported separately from local results. Render Free can suspend after inactivity and Neon Free has compute and storage limits; cold starts and provider quotas can affect tests. No uninterrupted uptime guarantee is claimed. Do not run destructive test fixtures against the hosted database.

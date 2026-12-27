@@ -9,8 +9,9 @@ HTTP MCP endpoint as external clients. Checkout decisions stay in Python.
 The registry exposes 15 typed tools (all eight required, plus amount approval,
 cart edits, order memory/repeat and history). The web app uses same-origin
 relative API routes; local Vite proxies /api to FastAPI. The production Dockerfile builds the frontend, then the Python service serves
-its compiled assets on the API origin; public HTTPS hosting remains pending
-validation.
+its compiled assets on the API origin. The app is deployed at
+`https://twiggy-genie-3wd7.onrender.com/`, with public
+Streamable HTTP at `/mcp` and external managed Neon PostgreSQL.
 
 FastAPI routes use SQLAlchemy sessions backed by PostgreSQL. The local launcher and the managed database entry point share the same API and schema.
 
@@ -378,4 +379,7 @@ index route, public image route and assets mount, not a broad SPA fallback;
 unknown API paths retain API errors. The existing Neon database is seeded once
 outside container startup. The readiness endpoint checks catalogue counts.
 External requests use the host's HTTPS endpoint and internal MCP loopback uses
-the same user token and commerce tools.
+the same user token and commerce tools. Public HTTPS readiness and catalogue
+counts, chat/cart preview and authenticated Inspector discovery and checkout
+were verified on 27 December. Free-tier idle spin-down and provider/DB quotas
+remain operational limits; uninterrupted availability is not guaranteed.
