@@ -18,6 +18,8 @@ ALIASES = {
     "peanuts": "peanut", "groundnut": "peanut", "groundnuts": "peanut",
     "tree_nuts": "tree_nut", "eggs": "egg", "milk": "dairy",
     "soya": "soy", "soybean": "soy", "soybeans": "soy",
+    "moongfali": "peanut", "mungfali": "peanut", "moongphali": "peanut",
+    "doodh": "dairy", "dudh": "dairy", "anda": "egg", "ande": "egg",
 }
 
 

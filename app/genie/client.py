@@ -39,6 +39,7 @@ class GenieClient:
         }
         self.trace: list[Trace] = []
         self.emit = None
+        self.language = "en"
 
     async def call(self, name: str, **arguments) -> dict:
         """Dispatch a model tool call. Never route model output to decision methods."""
@@ -92,11 +93,14 @@ class GenieClient:
         elif name == "place_order":
             self.emit("cart_cleared", {})
         elif name == "search_restaurants":
-            self.emit("text", {"text": "I checked nearby restaurants. "})
+            self.emit("text", {"text": "Maine nearby restaurants check kiye. " if self.language == "hinglish"
+                               else "I checked nearby restaurants. "})
         if name in {"repeat_to_cart", "add_to_cart", "set_quantity", "replace_item"}:
             lines = ", ".join(f"{x['quantity']} × {x['name']}" for x in data["items"])
-            self.emit("text", {"text": f"{lines} from {data['restaurant_name']}. "
-                                       f"Estimated delivery in {data['eta_minutes']} minutes. "})
+            message = (f"{data['restaurant_name']} se {lines}. Estimated delivery {data['eta_minutes']} minutes. "
+                       if self.language == "hinglish" else
+                       f"{lines} from {data['restaurant_name']}. Estimated delivery in {data['eta_minutes']} minutes. ")
+            self.emit("text", {"text": message})
 
 
 @asynccontextmanager

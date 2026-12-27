@@ -343,3 +343,16 @@ Logs at these boundaries report exception types rather than SQL parameters.
 A transaction can commit before its response is lost, so users reconcile
 persisted state before repeating an action. The local test database remains
 isolated from the managed deployment.
+
+### Hinglish conversation adapter
+
+Complete, explicitly allowlisted Hinglish replies map to the existing
+confirmation handlers (order and cancellation remain separate). Exact quantity
+and milder-swap commands follow the same deterministic cart edit path and
+target clarification. Explicit Roman-script allergy and rupee budget patterns
+only tighten the persisted restrictions; unknown labels fail closed. Other
+requests go through the existing typed Groq intent extractor. Response
+localization is a presentation layer after orchestration, with fixed templates
+and unchanged commerce data; streamed narration and confirmation buttons use
+the same per-message language flag. Neither language recognition nor response
+localization grants access to decision tools.

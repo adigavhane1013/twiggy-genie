@@ -3,8 +3,8 @@ import re
 from types import SimpleNamespace
 
 from .constraints import resolve
-from . import cancellation
-from .restrictions import EXCLUSION, explicit, tighten
+from . import cancellation, hinglish
+from .restrictions import EXCLUSION, hindi_declaration, explicit, tighten
 from .intent import Intent, extract
 from .planner import matches, plan, rank, safe, stop, words
 
@@ -280,7 +280,7 @@ async def recall_meal(client, memory, request):
 
 
 async def respond(client, profile, memory, text, pending, persist, button=None):
-    answer = reply(text)
+    answer = hinglish.canonical(reply(text))
     suggestions = memory.pop("suggestions", None)
     choice = memory.pop("edit_choice", None)
     cancel_choice = memory.pop("cancel_choice", None)
@@ -305,7 +305,10 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
         await persist(safety)
     # A standalone declaration is never a purchase, even if extraction is unavailable.
     declaration = re.sub(r"^(?:i am|i['’]m|i have an|please) ", "", " ".join(answer.split()))
-    if EXCLUSION.fullmatch(declaration) and "unknown" not in safety["exclude_allergens"]:
+    if (EXCLUSION.fullmatch(declaration) or hindi_declaration(declaration)) and safety.get("exclude_allergens"):
+        if "unknown" in safety["exclude_allergens"]:
+            return stop("blocked", "I can't verify an exclusion against the catalogue. "
+                        "With an empty cart, type ‘reset chat restrictions’ to start over.")
         return await acknowledge(client, safety["exclude_allergens"])
     # Keep cancellation confirmations distinct from checkout confirmations.
     is_cancel = pending and pending.get("next_action") == "confirm_cancel"
@@ -368,6 +371,10 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
         fields = dict.fromkeys(Intent.model_fields)
         fields.update(action=command, exclude_allergens=[], less_spicy=False)
         intent = Intent(**fields)
+    elif edit_fields := hinglish.exact_edit(answer):
+        fields = dict.fromkeys(Intent.model_fields)
+        fields.update(exclude_allergens=[], less_spicy=False)
+        intent = Intent(**(fields | edit_fields))
     else:
         extraction = await extract(text)
         client.usage = {key: getattr(extraction, key, None)

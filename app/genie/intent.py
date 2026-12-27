@@ -34,6 +34,14 @@ less_spicy=false, including for quantity changes. A bare yes or no is a reply.
 max_total is the entire rupee budget. max_eta_minutes includes travel.
 'Spicy' means min_spice 3, 'very spicy' 4, 'mild' max_spice 2 on scale 0..5.
 Use veg for vegetarian, jain for Jain. Only set diet when explicitly requested.
+Hinglish examples: "kuch spicy veg chahiye, 300 ke andar" means search with
+diet veg, max_total 300 and min_spice 3, no invented dish. "30 minute mein"
+means max_eta_minutes 30. "paneer do kar do" means set_quantity target paneer
+quantity 2. "thoda kam spicy" denotes replace with less_spicy true when editing.
+"moongfali se allergy hai" excludes peanut, "doodh se allergy hai" dairy,
+"anda nahi chahiye" egg. An allergy declaration without a food request is other.
+"haan, lekin..." is not approval. Do not transform a reply into an order.
+Preserve literal restaurant and dish names; never translate those names.
 List every excluded allergen using peanut, tree_nut, dairy, egg, soy, gluten,
 shellfish where applicable. Keep unknown exclusions verbatim. Do not infer
 allergies from a dish name. Preserve other preferences such as light in preference."""

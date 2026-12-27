@@ -20,6 +20,7 @@ from ..db import engine
 from ..limits import MAX_QUANTITY
 from ..models import CartItem, GenieThread, OrderConfirmation, Profile
 from .client import ToolError, connect
+from .hinglish import language, present
 from .conversation import respond
 from .intent import IntentError
 from .planner import stop
@@ -115,11 +116,13 @@ async def chat(body: Message, owner: Annotated[UUID, Depends(current_id)],
 
 async def run_turn(body, owner, auth, turn, user, memory, pending, emit=None):
     client = None
+    lang = language(body.text)
     failed = True
     try:
         with anyio.fail_after(TURN_TIMEOUT_SECONDS) as deadline:
             async with connect(auth.credentials, turn_id=turn) as client:
                 client.emit = emit
+                client.language = lang
 
                 async def persist(limits):
                     await run_in_threadpool(save_safety, owner, turn, limits)
@@ -153,4 +156,4 @@ async def run_turn(body, owner, auth, turn, user, memory, pending, emit=None):
             await run_in_threadpool(finish_turn, owner, turn, memory, failed)
     result.update(usage=getattr(client, "usage", None), turn_id=str(turn),
                   trace=[asdict(t) for t in client.trace] if client else [])
-    return result
+    return present({**result, "language": lang}, lang)

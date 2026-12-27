@@ -43,6 +43,7 @@ export type Tool = { tool: string; ok?: boolean; elapsed_ms?: number };
 export type Result = {
   status: string;
   error_source?: string;
+  language?: 'en' | 'hinglish';
   message: string;
   turn_id: string;
   delivery?: { city: string; address: string | null };

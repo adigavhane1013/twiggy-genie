@@ -707,3 +707,45 @@ Controlled regression suite after the database hardening: **315 passed**; fronte
 For the initial deployment, run the idempotent seed command before service
 startup. It creates missing tables, not arbitrary schema migrations. Do not
 run destructive schema changes or test fixtures against the production database.
+
+## Bonus: Hinglish ordering
+
+Genie supports common Roman-script Hindi/English phrases alongside the
+existing English flow. Examples:
+
+- "Kuch spicy veg chahiye, 300 ke andar"
+- "Masala Kitchen 17 se ek Kadai Paneer order kar do"
+- "Pehla wala order kar do" (selects an existing suggestion for review)
+- "Do kar do" and "Thoda kam spicy wala chahiye" (edit the cart)
+- "Mujhe doodh se allergy hai" (persist a dairy exclusion)
+- "Haan, order kar do", "Mera order kahan hai?" and "Mera order cancel kar do"
+
+Explicit Hinglish aliases map complete commands to existing actions; extra
+words never become a checkout or cancellation confirmation. Above ₹2,000
+the first yes approves only the amount, and another separate yes is required.
+Common Hinglish allergy declarations and budget caps are backed by deterministic
+rules, including unknown-label blocking when a declaration cannot be verified.
+Unrecognized natural-language requests use the existing Groq intent extractor.
+The web chat uses fixed Hinglish response templates and review button labels
+where available; dish names, prices, allergens, tool output and structured state
+remain unchanged. Unmapped detailed responses can remain English. Language
+is selected per message; this is not a claim of full Hindi translation.
+
+Run the separate, live Hinglish dialogue benchmark with the local API and
+Groq configured:
+
+```powershell
+python -m app.genie.evaluate_dialogues --hinglish --delay 5
+```
+
+It verifies quantity edits, milder swaps, tracking, allergy tightening after a
+preview, two-step amount approval, cancellation and confirmation replay
+against actual persisted carts and simulated orders. It stops on a failing
+assertion. Results are stored separately under .local/evals/hinglish-v1-*.json;
+the original 40-case and six-dialogue benchmarks retain their denominators.
+Controlled tests use fixture intent responses, not real Groq requests.
+
+Controlled regression suite after this bonus: 336 passed (21 added cases),
+including four fixture-driven Hinglish dialogues and streaming checkout preview.
+Frontend production build passed. Live Hinglish benchmark results must be
+measured separately; no live score is asserted by this controlled run.

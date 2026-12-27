@@ -210,7 +210,7 @@ function Bubble({
               key={i}
               className="option"
               disabled={!active}
-              onClick={() => send(`Option ${i + 1}`)}
+              onClick={() => send(result.language === "hinglish" ? `${i + 1} wala` : `Option ${i + 1}`)}
             >
               <b>
                 {i + 1}. {d.name} · {d.requested_quantity && d.requested_quantity > 1
@@ -222,7 +222,7 @@ function Bubble({
               <br />
               Listed allergens: {d.allergens.join(", ") || "None"}
               <br />
-              <span>Select for review →</span>
+              <span>{result.language === "hinglish" ? "Review ke liye select karein →" : "Select for review →"}</span>
             </button>
           ))}
           {result?.status === "preview" && result.cart && (
@@ -249,14 +249,14 @@ function Bubble({
               </small>
               {active && (
                 <div className="flex gap-2 flex-wrap mt-3">
-                  <button className="primary" onClick={() => send("Yes")}>
+                  <button className="primary" onClick={() => send(result.language === "hinglish" ? (result.next_action === "approve_amount" ? "Haan" : "Haan, order kar do") : "Yes")}>
                     {result.next_action === "approve_amount"
-                      ? "Approve amount"
-                      : "Place order"}{" "}
+                      ? (result.language === "hinglish" ? "Amount approve karein" : "Approve amount")
+                      : (result.language === "hinglish" ? "Order place karein" : "Place order")}{" "}
                     · ₹{result.cart.total}
                   </button>
-                  <button className="chip" onClick={() => send("No")}>
-                    No thanks
+                  <button className="chip" onClick={() => send(result.language === "hinglish" ? "Nahi" : "No")}>
+                    {result.language === "hinglish" ? "Nahi, thanks" : "No thanks"}
                   </button>
                 </div>
               )}
@@ -276,12 +276,12 @@ function Bubble({
           {result?.status === "cancel_preview" && active && (
             <div className="flex gap-2 flex-wrap">
               {(order || result.order)?.can_cancel ? (
-                <button className="primary" onClick={() => send("Yes, cancel it")}>
-                  Confirm cancellation
+                <button className="primary" onClick={() => send(result.language === "hinglish" ? "Haan, cancel kar do" : "Yes, cancel it")}>
+                  {result.language === "hinglish" ? "Cancellation confirm karein" : "Confirm cancellation"}
                 </button>
               ) : <small>This order is no longer eligible for cancellation.</small>}
-              <button className="chip" onClick={() => send("No, keep it")}>
-                Keep order
+              <button className="chip" onClick={() => send(result.language === "hinglish" ? "Nahi, cancel mat karo" : "No, keep it")}>
+                {result.language === "hinglish" ? "Order rakhein" : "Keep order"}
               </button>
             </div>
           )}
