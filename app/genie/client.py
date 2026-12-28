@@ -40,6 +40,7 @@ class GenieClient:
         self.trace: list[Trace] = []
         self.emit = None
         self.language = "en"
+        self._search_announced = False
 
     async def call(self, name: str, **arguments) -> dict:
         """Dispatch a model tool call. Never route model output to decision methods."""
@@ -92,7 +93,8 @@ class GenieClient:
             self.emit("cart", data["cart"])
         elif name == "place_order":
             self.emit("cart_cleared", {})
-        elif name == "search_restaurants":
+        elif name == "search_restaurants" and not self._search_announced:
+            self._search_announced = True
             self.emit("text", {"text": "Maine nearby restaurants check kiye. " if self.language == "hinglish"
                                else "I checked nearby restaurants. "})
         if name in {"repeat_to_cart", "add_to_cart", "set_quantity", "replace_item"}:

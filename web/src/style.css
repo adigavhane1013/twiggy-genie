@@ -497,6 +497,15 @@ footer small {
 .prefs > div:nth-child(2) svg {
   color: #39814c;
 }
+.prefs .budget-note {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.prefs .reset-limits {
+  margin-top: 12px;
+}
 .link {
   font-size: 13px;
   font-weight: 700;

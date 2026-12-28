@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from .constraints import resolve
 from . import cancellation, hinglish
 from .restrictions import EXCLUSION, hindi_declaration, explicit, tighten
-from .intent import Intent, extract
+from .intent import Intent, extract, shortcut_intent
 from .planner import matches, plan, rank, safe, stop, words
 
 YES = {"yes", "yes, place it", "yes place it", "haan", "ha"}
@@ -375,6 +375,8 @@ async def respond(client, profile, memory, text, pending, persist, button=None):
         fields = dict.fromkeys(Intent.model_fields)
         fields.update(exclude_allergens=[], less_spicy=False)
         intent = Intent(**(fields | edit_fields))
+    elif shortcut := shortcut_intent(text):
+        intent = shortcut
     else:
         extraction = await extract(text)
         client.usage = {key: getattr(extraction, key, None)

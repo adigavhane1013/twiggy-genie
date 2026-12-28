@@ -172,7 +172,8 @@ Safety lives in shared commerce code and database transactions, not merely a pro
 - ETA uses prep time plus Haversine distance-based travel at a fixed 20 km/h. Without a pin, use the city restaurant-coordinate average; it is not live traffic or address geocoding.
 - One restaurant per cart. Cart version and checkout snapshots prevent stale, altered, foreign or reused confirmation IDs.
 - Explicit final user approval in Genie; above ₹2,000, a separate amount approval rotates the confirmation ID, without extending expiry.
-- New allergy/diet/budget restrictions persist across turns and chats of the same account; they can only tighten saved profile limits. Reset additional chat restrictions only with an empty cart using `reset chat restrictions`.
+- New allergy/diet/budget restrictions persist across turns and chats of the same account; they can only tighten saved profile limits. The cart sidebar shows the active spending limit and, if different, the saved budget. Reset additional chat restrictions only with an empty cart using **Reset chat limits** or `reset chat restrictions`.
+- Homepage meal-budget, delivery-time and light-vegetarian shortcuts browse actual catalogue meals, rather than silently substituting desserts or unrelated dishes. They retain all safety limits and require selection and review before ordering. “Light” is a dish-name preference, not a nutritional guarantee.
 - Restaurant descriptions are treated as untrusted data, stored unchanged and excluded from tool results and model context.
 - JWT bearer authentication, Argon2 password hashing, bounded requests and rate limits, 90-second tool/model turn deadline and per-account turn fencing. Uncertain writes are reconciled, not retried automatically.
 

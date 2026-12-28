@@ -74,7 +74,7 @@ const cards = [
   [
     "Light & fresh",
     "1512621776951-a57141f2eefd",
-    "Show me light vegetarian dishes from Healthy restaurants",
+    "Show me light vegetarian meals",
   ],
   ["Sweet cravings", "1551024506-0bccd828d307", "Show me desserts under ₹200"],
 ];
@@ -311,6 +311,7 @@ function App() {
   const sending = useRef(false);
   const [turn, updateTurn] = useState<string | undefined>(saved.turn);
   const { profile: p, token } = account;
+  const activeBudget = cart.budget ?? (token ? undefined : p.budget);
   const entries = chats.find((c) => c.id === selected)?.entries || [];
   const last = entries.at(-1);
   const hasDelivery = orders.some((o) => o.status === "DELIVERED");
@@ -440,7 +441,8 @@ function App() {
           if (event === "tool_end")
             current.tools[current.tools.length - 1] = tool;
           if (event === "cart") setCart(data as Cart);
-          if (event === "cart_cleared") setCart(blank);
+          if (event === "cart_cleared")
+            setCart((old) => ({ ...blank, budget: old.budget }));
           if (event === "text") current.text += (data as { text: string }).text;
           if (event === "done") {
             const result = data as Result;
@@ -458,6 +460,16 @@ function App() {
           refresh();
         },
       );
+      // Some turns change shared restrictions without emitting a cart event.
+      // Read the committed state after the turn, including for an empty cart.
+      if (!reconcile) {
+        try {
+          setCart(await api<Cart>("/cart", session.token, undefined, control.signal));
+        } catch {
+          reconcile = true;
+          fail("Could not refresh the cart. Reconnecting…");
+        }
+      }
     } catch (e) {
       current.failed = true;
       current.text = (e as Error).message + " Check your cart before retrying.";
@@ -629,7 +641,7 @@ function App() {
       )}
       <div className="prefs">
         <div className="row mb-4">
-          <b>Food preferences</b>
+          <b>Saved preferences</b>
           <button
             className="link"
             disabled={busy}
@@ -649,8 +661,28 @@ function App() {
             : "No allergens set"}
         </div>
         <div>
-          <Wallet />₹{p.budget} budget
+          <Wallet />
+          {activeBudget === undefined ? "Checking active budget…" : `₹${activeBudget} active budget`}
         </div>
+        {activeBudget !== p.budget && (
+          <p className="budget-note">Saved budget: ₹{p.budget}. Chat limits apply across chats.</p>
+        )}
+        {token && (
+          <>
+            <button
+              className="link reset-limits"
+              disabled={busy || cart.items.length > 0 || cart.budget === undefined}
+              onClick={() => send("reset chat restrictions")}
+            >
+              Reset chat limits
+            </button>
+            <p className="budget-note">
+              {cart.items.length
+                ? "Empty your cart to reset chat limits."
+                : "Clears chat limits only. Saved preferences still apply."}
+            </p>
+          </>
+        )}
       </div>
     </div>
   );
@@ -867,8 +899,8 @@ function App() {
               </p>
               <p>
                 Chats share your cart, diet, exclusions and spending limit.
-                With an empty cart, type “reset chat restrictions” to clear
-                chat limits. Your saved preferences still apply.
+                With an empty cart, choose “Reset chat limits” or type “reset chat
+                restrictions” to clear chat limits. Your saved preferences still apply.
               </p>
               <p>
                 Recent messages stay in this tab for

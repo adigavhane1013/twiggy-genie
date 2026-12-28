@@ -65,6 +65,38 @@ def rank(dish):
     return (-dish["rating"], dish["eta_minutes"], dish["price"], dish["id"])
 
 
+# Catalogue v1 names, excluding desserts and snack-only dishes. Light is a
+# browsing preference based on dish names, not a nutritional or health claim.
+LIGHT_MEALS = frozenset({
+    "idli sambar", "lemon rice", "millet khichdi", "paneer tikka salad",
+    "quinoa salad", "rava upma", "sprouts chaat", "grilled chicken bowl",
+})
+MEALS = LIGHT_MEALS | {
+    "aloo paratha", "butter chicken", "chettinad chicken", "chicken kathi roll",
+    "chilli paneer", "chole bhature", "crab masala", "dal makhani", "egg biryani",
+    "egg fried rice", "fish fry", "hyderabadi chicken biryani", "jeera rice",
+    "kadai paneer", "kung pao chicken", "masala dosa", "mutton biryani",
+    "mysore masala dosa", "paneer biryani", "paneer butter masala", "pav bhaji",
+    "prawn curry", "rogan josh", "schezwan fried rice", "veg dum biryani",
+    "veg hakka noodles", "veg manchurian", "veg thali",
+}
+
+
+def meal_preference(intent):
+    if intent.action == "search" and not (intent.dish or intent.cuisine or intent.restaurant):
+        preference = (intent.preference or "").casefold().strip()
+        if preference in {"meal", "light"}:
+            return preference
+    return None
+
+
+def matches_meal(name, preference):
+    if preference is None:
+        return True
+    base = name.split(" (", 1)[0].casefold().strip()
+    return base in (LIGHT_MEALS if preference == "light" else MEALS)
+
+
 def stop(status, message):
     return {"status": status, "message": message}
 
@@ -82,7 +114,7 @@ def build_graph(client: GenieClient, profile):
             return stop("unsupported", "This preview demo handles new orders and searches.")
         if not any((intent.dish, intent.restaurant, intent.cuisine, intent.diet,
                     intent.max_total, intent.min_spice is not None, intent.max_spice is not None,
-                    intent.max_eta_minutes, intent.exclude_allergens)):
+                    intent.max_eta_minutes, intent.exclude_allergens, meal_preference(intent))):
             return stop("clarify", "What dish or cuisine would you like?")
         if cart["items"]:
             restaurant = cart["restaurant_name"]
@@ -166,6 +198,7 @@ def build_graph(client: GenieClient, profile):
 
     async def choose(state: State):
         i, limits = state["intent"], state["limits"]
+        preference = meal_preference(i)
         exact, alternatives = [], []
         fallback = state.get("fallback")
         matched_menus = 0
@@ -181,7 +214,7 @@ def build_graph(client: GenieClient, profile):
                 continue
             before = len(exact)
             for dish in menu["dishes"]:
-                if not safe(dish, i, limits):
+                if not safe(dish, i, limits) or not matches_meal(dish["name"], preference):
                     continue
                 item = dict(dish, restaurant_id=r["id"], restaurant_name=r["name"],
                             requested_quantity=i.quantity or 1)
@@ -215,6 +248,10 @@ def build_graph(client: GenieClient, profile):
             return {**stop("no_match", f"{prefix} Would you like one of these {label} instead?" + note),
                     "options": options}
         if not exact:
+            if preference:
+                label = "light meal" if preference == "light" else "meal"
+                return stop("no_match", f"No matching {label} meets your restrictions. "
+                            "Would you like another option?")
             return {**stop("no_match", "No matching dish meets your restrictions."),
                     "options": sorted(alternatives, key=rank)[:3]}
         options = sorted(exact, key=rank)[:3]

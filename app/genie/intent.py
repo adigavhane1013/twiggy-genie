@@ -133,6 +133,24 @@ def normalize_request(text: str, intent: Intent) -> Intent:
     return Intent.model_validate(intent.model_dump() | changes)
 
 
+def shortcut_intent(text: str) -> Intent | None:
+    """Interpret the exact homepage meal prompts without a model round trip.
+
+    Edited prompts still go through normal extraction and restriction checks.
+    """
+    shortcuts = {
+        "find me a meal under ₹200": {"preference": "meal", "max_total": 200},
+        "show me meals that arrive in 30 minutes": {"preference": "meal", "max_eta_minutes": 30},
+        "show me light vegetarian meals": {"preference": "light", "diet": "veg"},
+    }
+    fields = shortcuts.get(" ".join(text.casefold().split()))
+    if fields is None:
+        return None
+    return Intent(**(dict.fromkeys(Intent.model_fields) | {
+        "action": "search", "exclude_allergens": [], "less_spicy": False,
+    } | fields))
+
+
 @dataclass(frozen=True)
 class Extraction:
     intent: Intent

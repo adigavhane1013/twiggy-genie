@@ -15,6 +15,7 @@ export type Line = {
 };
 export type Cart = {
   version: number;
+  budget?: number;
   blocked_reason?: string | null;
   restaurant_name: string | null;
   total: number;
@@ -108,8 +109,9 @@ export async function api<T>(
   path: string,
   token = "",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
-  return (await request(path, token, body)).json();
+  return (await request(path, token, body, signal)).json();
 }
 
 export async function stream(

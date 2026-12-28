@@ -365,6 +365,102 @@ def test_tighter_budget_survives_later_higher_request(chat_user):
     assert second["status"] != "preview"
 
 
+def test_home_budget_shortcut_and_reset(chat_user):
+    from app.genie.intent import shortcut_intent
+    from app.genie.planner import MEALS
+
+    # The exact homepage prompt requires no model. The fixture's extractor
+    # raises for any unrecognized message.
+    a = chat_user()
+    rows, result = streamed(a, "Find me a meal under ₹200")
+    assert result["status"] == "options", result
+    assert result["options"]
+    for option in result["options"]:
+        assert option["name"].split(" (")[0].casefold() in MEALS
+        assert option["price"] <= 200 and option["veg_type"] == "veg"
+        assert "peanut" not in option["allergens"]
+    assert not result["usage"]
+    assert a.get("/api/cart").json()["budget"] == 200
+    assert not a.get("/api/orders").json()["orders"]
+    # New chat still shares the tightened budget.
+    assert send(a, "paneer")["status"] != "preview"
+    assert a.get("/api/cart").json()["budget"] == 200
+    reset = send(a, "reset chat restrictions")
+    assert reset["status"] == "clarify"
+    assert a.get("/api/cart").json()["budget"] == 500
+    assert a.get("/api/profile").json()["allergens"] == ["peanut"]
+    assert shortcut_intent("Find me a meal under ₹200 without dairy") is None
+    assert shortcut_intent("Find me a meal under ₹200 and place it") is None
+
+
+def test_home_meal_selection_and_checkout(chat_user):
+    a = chat_user()
+    _, result = streamed(a, "Find me a meal under ₹200")
+    assert result["status"] == "options", result
+    # Clicking Select for review uses the same numbered selection message.
+    _, preview = streamed(a, "Option 1", result)
+    assert preview["status"] == "preview", preview
+    assert preview["cart"]["items"][0]["dish_id"] == result["options"][0]["id"]
+    assert preview["cart"]["total"] <= 200
+    assert not a.get("/api/orders").json()["orders"]
+    assert send(a, "reset chat restrictions", preview)["status"] == "blocked"
+    assert a.get("/api/cart").json()["budget"] == 200
+    reviewed = send(a, "preview")
+    placed = send(a, "yes", reviewed)
+    assert placed["status"] == "placed"
+    assert a.get("/api/cart").json()["budget"] == 200
+    assert not a.get("/api/cart").json()["items"]
+
+
+def test_home_light_shortcut(chat_user):
+    from app.genie.planner import LIGHT_MEALS
+
+    a = chat_user(allergens=("peanut", "dairy"))
+    result = send(a, "Show me light vegetarian meals")
+    assert result["status"] == "options", result
+    assert result["options"]
+    for option in result["options"]:
+        assert option["name"].split(" (")[0].casefold() in LIGHT_MEALS
+        assert option["price"] <= 500 and option["veg_type"] == "veg"
+        assert not {"peanut", "dairy"}.intersection(option["allergens"])
+    send(a, "Find me a meal under ₹200")
+    # The catalogue has no qualifying Pune light meals for this cap.
+    result = send(a, "Show me light vegetarian meals")
+    assert result["status"] == "no_match", result
+    assert not result.get("options")
+    assert a.get("/api/cart").json()["budget"] == 200
+    assert not a.get("/api/cart").json()["items"]
+
+
+def test_home_fast_meal_shortcut(chat_user):
+    from app.genie.planner import MEALS
+
+    a = chat_user()
+    result = send(a, "Show me meals that arrive in 30 minutes")
+    assert result["status"] == "options", result
+    assert result["options"]
+    assert all(d["eta_minutes"] <= 30 and d["name"].split(" (")[0].casefold() in MEALS
+               for d in result["options"])
+    assert not a.get("/api/orders").json()["orders"]
+
+
+@pytest.mark.parametrize("language", ["en", "hinglish"])
+def test_search_announcement_emitted_once_per_turn(language):
+    from app.genie.client import GenieClient
+
+    messages = []
+    client = GenieClient(None, [])
+    client.language = language
+    client.emit = lambda event, data: messages.append((event, data))
+    # The second successful search is the fallback search. Tool traces remain
+    # independent of the presentation text.
+    client.publish("search_restaurants", {})
+    client.publish("search_restaurants", {})
+    assert len(messages) == 1 and messages[0][0] == "text"
+    assert messages[0][1]["text"].startswith(
+        "Maine nearby" if language == "hinglish" else "I checked nearby")
+
+
 def test_explicit_limits_on_provider_error(chat_user, monkeypatch):
     from app.genie.intent import IntentError
 
